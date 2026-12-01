@@ -1,5 +1,5 @@
 %% Convergence of the vat pixel calculator with the raster resolution
-% Evaluates the base shuttlecock with vat.loads.PixelForceTorqueCalculator
+% Evaluates the coarsest remeshed shuttlecock (L1) with vat.loads.PixelForceTorqueCalculator
 % (MSAA 8) at several num_pixel over a pitch sweep and measures convergence by
 % the successive differences between neighbouring resolutions. Conditions,
 % GSI model and flow frames are the same as in verify_shuttlecock_pitch_sweep.m,
@@ -20,7 +20,7 @@ assert(exist('environment', 'file') == 2, 'ADBSat is not on the MATLAB path; run
 assert(exist('atmosnrlmsise00', 'file') == 2, 'atmosnrlmsise00 (Aerospace Toolbox) is required.');
 
 %% Inputs
-num_pixels = [100,200,400,800,1600,3200]; % raster resolutions, each 2x the previous
+num_pixels = [50,100,200,400,800,1600,3200]; % raster resolutions, each 2x the previous
 num_msaa_samples = 8;
 pitch__deg = -30:1:30;               % ADBSat angles of attack [deg]
 sideslip__deg = 0;
@@ -32,7 +32,9 @@ param_eq.Tw = 300;
 vat_setup = adbsat_to_vat(param_eq, 'coeff_sentman');
 
 folder = fileparts(mfilename('fullpath'));
-mesh_file = fullfile(folder, 'remeshed', 'shuttlecock_base_rotated_panels.obj');
+mesh = dir(fullfile(folder, 'remeshed', '*_L1_*tri.obj')); % coarsest remeshed level
+assert(isscalar(mesh), 'Expected exactly one L1 mesh in remeshed/; run remesh_levels.m first.');
+mesh_file = fullfile(mesh.folder, mesh.name);
 geometry = vat.geometry.RotatableMeshGeometry(mesh_file);
 
 %% Flow per angle, identical to ADBSat's calc_coeff
@@ -84,7 +86,7 @@ order_force = [NaN; log2(rms_force(1:end - 1) ./ rms_force(2:end))];
 order_torque = [NaN; log2(rms_torque(1:end - 1) ./ rms_torque(2:end))];
 
 fprintf('Pixel convergence, Sentman, pitch %g..%g deg, MSAA %d, %s\n', pitch__deg(1), pitch__deg(end), ...
-        num_msaa_samples, 'shuttlecock_base_rotated_panels.obj');
+        num_msaa_samples, mesh.name);
 fprintf('%11s | %10s %10s %7s | %10s %10s %7s\n', 'pair', 'RMS d_F %', 'max d_F %', 'order', ...
         'RMS d_M %', 'max d_M %', 'order');
 for p = 1:num_pairs
@@ -101,12 +103,12 @@ end
 finer_pixels = num_pixels(2:end);
 colors = lines(2);
 figure('Name', 'Pixel convergence', 'Position', [100 100 800 550]);
-loglog(finer_pixels, rms_force, 'o-', 'Color', colors(1, :), 'LineWidth', 1.5, 'DisplayName', 'force, RMS');
+semilogx(finer_pixels, rms_force, 'o-', 'Color', colors(1, :), 'LineWidth', 1.5, 'DisplayName', 'force, RMS');
 hold on;
-loglog(finer_pixels, max_force, 'o--', 'Color', colors(1, :), 'DisplayName', 'force, max');
-loglog(finer_pixels, rms_torque, 's-', 'Color', colors(2, :), 'LineWidth', 1.5, 'DisplayName', 'torque, RMS');
-loglog(finer_pixels, max_torque, 's--', 'Color', colors(2, :), 'DisplayName', 'torque, max');
-loglog(finer_pixels, rms_force(1) * finer_pixels(1) ./ finer_pixels, 'k:', 'LineWidth', 1, ...
+semilogx(finer_pixels, max_force, 'o--', 'Color', colors(1, :), 'DisplayName', 'force, max');
+semilogx(finer_pixels, rms_torque, 's-', 'Color', colors(2, :), 'LineWidth', 1.5, 'DisplayName', 'torque, RMS');
+semilogx(finer_pixels, max_torque, 's--', 'Color', colors(2, :), 'DisplayName', 'torque, max');
+semilogx(finer_pixels, rms_force(1) * finer_pixels(1) ./ finer_pixels, 'k:', 'LineWidth', 1, ...
        'DisplayName', 'slope N^{-1}');
 grid on;
 xticks(finer_pixels);
@@ -135,4 +137,46 @@ for q = 1:size(quantities, 1)
     if q == 1
         legend('Location', 'best');
     end
+end
+
+%% Export the convergence plot as TikZ/pgfplots
+% Written straight from the data arrays into tikz/: one tikzpicture, to be
+% \input into a document whose preamble has
+%   \usepackage{pgfplots} \pgfplotsset{compat=1.18}
+tikz_folder = fullfile(folder, 'tikz');
+if ~isfolder(tikz_folder)
+    mkdir(tikz_folder);
+end
+lines_tex = [tikz_header(), ...
+             {'\begin{semilogxaxis}[', ...
+              '  width=0.8\textwidth, height=0.55\textwidth, grid=both,', ...
+              ['  xtick={' strjoin(compose('%d', finer_pixels), ',') '}, log ticks with fixed point,'], ...
+              '  xlabel={num\_pixel (finer of each pair)}, ymin=0,', ...
+              '  ylabel={Successive difference [\%]},', ...
+              sprintf('  title={Pixel calculator, MSAA %d, pitch $%g\\ldots%g^\\circ$},', ...
+                      num_msaa_samples, pitch__deg(1), pitch__deg(end)), ...
+              '  legend pos=north east, legend cell align=left]'}, ...
+             tikz_plot('color=blue, thick, mark=o', finer_pixels, 100 * rms_force, 'force, RMS'), ...
+             tikz_plot('color=blue, dashed, mark=o', finer_pixels, 100 * max_force, 'force, max'), ...
+             tikz_plot('color=red, thick, mark=square', finer_pixels, 100 * rms_torque, 'torque, RMS'), ...
+             tikz_plot('color=red, dashed, mark=square', finer_pixels, 100 * max_torque, 'torque, max'), ...
+             tikz_plot('color=black, densely dotted', finer_pixels, ...
+                       100 * rms_force(1) * finer_pixels(1) ./ finer_pixels, 'slope $N^{-1}$'), ...
+             {'\end{semilogxaxis}', '\end{tikzpicture}'}];
+writelines(lines_tex, fullfile(tikz_folder, 'pixel_convergence.tex'));
+fprintf('\nTikZ figure written to %s\n', fullfile(tikz_folder, 'pixel_convergence.tex'));
+
+%% Local functions
+function lines_tex = tikz_header()
+    lines_tex = {sprintf('%% Generated by verify_pixel_convergence.m on %s', ...
+                         char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm'))), ...
+                 '% Preamble: \usepackage{pgfplots} \pgfplotsset{compat=1.18}', ...
+                 '\begin{tikzpicture}'};
+end
+
+function lines_tex = tikz_plot(style, x, y, legend_entry)
+    % One \addplot with inline coordinates and its legend entry.
+    points = compose('(%.6g,%.6g)', [x(:), y(:)]);
+    lines_tex = {sprintf('\\addplot[%s] coordinates {%s};', style, strjoin(points', ' ')), ...
+                 sprintf('\\addlegendentry{%s}', legend_entry)};
 end

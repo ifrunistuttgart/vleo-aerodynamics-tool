@@ -50,7 +50,7 @@ param_eq.alpha = 1;
 param_eq.Tw = 300;
 
 folder = fileparts(mfilename('fullpath'));
-mesh_files = dir(fullfile(folder, 'remeshed', '*.obj'));
+mesh_files = dir(fullfile(folder, 'remeshed', '*_L*_*tri.obj'));
 assert(~isempty(mesh_files), 'No meshes in remeshed/; run remesh_levels.m first.');
 adbsat_folder = fullfile(tempdir, 'vat_adbsat_verification');
 if ~isfolder(adbsat_folder)
