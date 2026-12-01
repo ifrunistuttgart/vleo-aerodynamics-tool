@@ -11,7 +11,7 @@
 clear;
 
 base_count = 60; % triangles of level 0 (h = 0.1 m, one quad across the short edges)
-max_level = 5;   % finest level (~2000 triangles)
+max_level = 11;   % finest level (~2000 triangles)
 
 folder = fullfile(fileparts(mfilename('fullpath')), 'rect_shuttlecock');
 if ~isfolder(folder)

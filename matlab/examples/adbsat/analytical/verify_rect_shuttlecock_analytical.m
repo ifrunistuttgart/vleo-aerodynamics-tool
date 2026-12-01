@@ -12,7 +12,8 @@
 %      sweep curves.
 %
 % Requires ADBSat on the MATLAB path (run ADBSat_dynpath) and the Aerospace
-% Toolbox. ADBSat results are cached per mesh in tempdir.
+% Toolbox. ADBSat runs on every mesh in every run; its intermediate files go
+% to a fresh temporary folder that is deleted afterwards.
 
 clear; close all;
 vat.setLogLevel("warn");
@@ -23,7 +24,7 @@ assert(exist('atmosnrlmsise00', 'file') == 2, 'atmosnrlmsise00 (Aerospace Toolbo
 
 %% Inputs
 pitch__deg = -30:1:30;  % ADBSat angles of attack [deg], |pitch| < 45
-num_pixel = 2000;       % vat raster resolution
+num_pixel = 400;       % vat raster resolution
 num_msaa_samples = 8;   % vat MSAA samples
 
 param_eq = environment(struct(), 300e3, 0, 0, 1, 0, 140, 140, ones([1, 7]) * 15, 1);
@@ -41,10 +42,9 @@ levels = cellfun(@(name) str2double(regexp(name, '_L(\d+)_', 'tokens', 'once')),
 files = files(order);
 num_meshes = numel(files);
 
-cache_folder = fullfile(tempdir, 'vat_adbsat_verification', 'rect_shuttlecock');
-if ~isfolder(cache_folder)
-    mkdir(cache_folder);
-end
+% ADBSat reads and writes .mat files; give this run its own folder
+work_folder = tempname;
+mkdir(work_folder);
 
 %% Flow per angle, identical to ADBSat's calc_coeff
 num_angles = numel(pitch__deg);
@@ -69,9 +69,9 @@ end
 
 %% 1. Sanity check without shading on the coarsest mesh
 coarse_file = fullfile(files(1).folder, files(1).name);
-coarse_mat = ADBSatImport(coarse_file, cache_folder, 0);
+coarse_mat = ADBSatImport(coarse_file, work_folder, 0);
 meshdata = load(coarse_mat, 'meshdata').meshdata;
-unshaded = load(ADBSatFcn(coarse_mat, fullfile(cache_folder, 'unshaded'), param_eq, pitch__deg, 0, ...
+unshaded = load(ADBSatFcn(coarse_mat, fullfile(work_folder, 'unshaded'), param_eq, pitch__deg, 0, ...
                           0, 0, 0, 1, 0), 'aedb').aedb;
 error_unshaded_vat = 0;
 error_unshaded_adb = 0;
@@ -111,21 +111,11 @@ for k = 1:num_meshes
             v_rel__m_per_s(a, :), vat_setup.T_wall__K, vat_setup.aero_cond);
     end
 
-    cache_file = fullfile(cache_folder, ['sweep_' mesh_name '.mat']);
-    cached = false;
-    if isfile(cache_file)
-        cache = load(cache_file);
-        cached = isequal(cache.pitch__deg, pitch__deg);
-    end
-    if ~cached
-        fprintf('ADBSat: %s ...\n', mesh_name);
-        mat_file = ADBSatImport(mesh_file, cache_folder, 0);
-        result_file = ADBSatFcn(mat_file, fullfile(cache_folder, mesh_name), param_eq, pitch__deg, 0, ...
-                                1, 0, 0, 1, 0);
-        cache = struct('aedb', load(result_file, 'aedb').aedb, 'pitch__deg', pitch__deg);
-        save(cache_file, '-struct', 'cache');
-    end
-    aedb = cache.aedb;
+    fprintf('ADBSat: %s ...\n', mesh_name);
+    mat_file = ADBSatImport(mesh_file, work_folder, 0);
+    result_file = ADBSatFcn(mat_file, fullfile(work_folder, mesh_name), param_eq, pitch__deg, 0, ...
+                            1, 0, 0, 1, 0);
+    aedb = load(result_file, 'aedb').aedb;
     for a = 1:num_angles
         Cf_w = [aedb.aero.Cf_wX(a, 1); aedb.aero.Cf_wY(a, 1); aedb.aero.Cf_wZ(a, 1)];
         Cm_B = [aedb.aero.Cm_BX(a, 1); aedb.aero.Cm_BY(a, 1); aedb.aero.Cm_BZ(a, 1)];
@@ -133,6 +123,7 @@ for k = 1:num_meshes
         torque_adb__Nm(a, :, k) = q__Pa * aedb.AreaRef * aedb.LenRef * (L_gb * Cm_B);
     end
 end
+rmdir(work_folder, 's');
 
 %% Errors against the exact solution
 [error_force_vat, error_torque_vat] = relative_errors(force_vat__N, torque_vat__Nm, force_exact__N, torque_exact__Nm);
