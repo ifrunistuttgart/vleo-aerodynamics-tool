@@ -7,11 +7,8 @@
 #include <glm/glm.hpp>
 
 #include "Ishading_algorithm.h"
-#include "frame_buffer.h"
-#include "shader.h"
-#include "uniform_buffer.h"
+#include "device.h"
 #include "visibility_reducer.h"
-#include "vertex_array.h"
 
 namespace vat::shading {
 
@@ -37,14 +34,15 @@ namespace vat::shading {
  */
 class CoPShader : public IShadingAlgorithm {
 private:
-    std::unique_ptr<gl::FrameBuffer> m_frame_buffer;
-    std::unique_ptr<gl::Shader> m_shader;
-    std::unique_ptr<gl::Shader> m_point_shader;
-    std::unique_ptr<gl::UniformBuffer> m_triangle_push_buffer; // push block of the depth pass
-    std::unique_ptr<gl::UniformBuffer> m_point_push_buffer;    // push block of the point pass
-    std::unique_ptr<gl::UniformBuffer> m_frame_buffer_ubo;     // per-frame block of the point pass
-    std::unique_ptr<gl::VertexArray> m_triangle_vao;
-    std::unique_ptr<gl::VertexArray> m_cop_vao;
+    gpu::IDevice& m_device;
+    std::unique_ptr<gpu::ITexture> m_depth_target;
+    std::unique_ptr<gpu::IGraphicsPipeline> m_triangle_pipeline; // pass 1: triangles, depth only
+    std::unique_ptr<gpu::IGraphicsPipeline> m_point_pipeline;    // pass 2: one point per centroid
+    std::unique_ptr<gpu::IBuffer> m_frame_ubo;                   // per-frame block of the point pass
+    std::unique_ptr<gpu::IBuffer> m_vertex_buffer;               // triangle positions
+    std::unique_ptr<gpu::IBuffer> m_cop_buffer;                  // centroids
+    std::unique_ptr<gpu::IBuffer> m_cop_id_buffer;               // triangle ID per centroid
+    std::unique_ptr<gpu::IBuffer> m_cop_normal_buffer;           // unit normal per centroid
     std::unique_ptr<VisibilityReducer> m_visibility;
     const unsigned int MAX_TRIANGLES = (2u << 28) - 1; // keeps the per-triangle visibility buffer to a sane size
     unsigned int m_num_triangles = 0;
@@ -56,9 +54,10 @@ public:
 
     /**
      * @brief Stores the settings; GPU resources are created in set_vertices().
+     * @param device Device that owns every resource; referenced, must outlive the shader.
      * @param num_pixel Edge length of the square render target.
      */
-    explicit CoPShader(unsigned int num_pixel);
+    CoPShader(gpu::IDevice& device, unsigned int num_pixel);
     ~CoPShader() override;
     int set_vertices(std::span<const float> vertices, std::span<const std::uint32_t> triangle_ids) override;
     std::vector<float> shade_geometry(glm::vec3 v_rel_hat, float bounding_sphere_radius,

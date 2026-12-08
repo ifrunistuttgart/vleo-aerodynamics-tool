@@ -11,7 +11,7 @@
 
 #include "binary_shader/binary_shader.h"
 #include "geometries/tetraeder_vector.h"
-#include "support/gpu_test_context.h"
+#include "device_factory.h"
 
 using namespace vat;
 using namespace vat::shading;
@@ -70,21 +70,21 @@ unsigned int count_visible(std::span<const float> visible, size_t begin, size_t 
 
 class BinaryShaderTest : public ::testing::Test {
 protected:
-    std::unique_ptr<vat::test::GpuTestContext> m_context;
+    std::unique_ptr<vat::gpu::IDevice> m_device;
 
     void SetUp() override {
         try {
-            m_context = std::make_unique<vat::test::GpuTestContext>(800, 800);
+            m_device = vat::gpu::create_device();
         } catch (const std::exception& e) {
-            FAIL() << "Cannot create OpenGL context: " << e.what();
+            FAIL() << "Cannot create GPU device: " << e.what();
         }
     }
 
-    void TearDown() override { m_context.reset(); }
+    void TearDown() override { m_device.reset(); }
 
-    static void expect_tetrahedron(unsigned int num_msaa_samples) {
+    void expect_tetrahedron(unsigned int num_msaa_samples) {
         SCOPED_TRACE(::testing::Message() << "num_msaa_samples = " << num_msaa_samples);
-        BinaryShader shader(800, num_msaa_samples);
+        BinaryShader shader(*m_device, 800, num_msaa_samples);
         ASSERT_EQ(shader.set_vertices(vertices, triangle_ids), 0);
 
         const std::vector<unsigned int> num_triangles_per_mesh{num_faces};
@@ -119,12 +119,12 @@ TEST_F(BinaryShaderTest, GrazingPlateAllWindwardVisibleWithMsaa) {
     const float sin_a = 0.03f;
     const glm::vec3 flow(sin_a, std::sqrt(1.0f - sin_a * sin_a), 0.0f);
 
-    BinaryShader msaa(800, 8);
+    BinaryShader msaa(*m_device, 800, 8);
     const std::vector<float> visible_msaa = shade(msaa, plate, flow);
     if (msaa.get_num_msaa_samples() < 4) {
         GTEST_SKIP() << "driver offers only " << msaa.get_num_msaa_samples() << " MSAA samples";
     }
-    BinaryShader single(800, 1);
+    BinaryShader single(*m_device, 800, 1);
     const std::vector<float> visible_single = shade(single, plate, flow);
 
     const unsigned int single_hits = count_visible(visible_single, 0, plate.count);
@@ -145,7 +145,7 @@ TEST_F(BinaryShaderTest, OccludedPlateStaysHidden) {
         const unsigned int front_count = plates.count;
         append_plate(plates, -0.1f, 0.6f, 10, 0.0f, front_count + 1);
 
-        BinaryShader shader(800, num_msaa_samples);
+        BinaryShader shader(*m_device, 800, num_msaa_samples);
         const std::vector<float> visible = shade(shader, plates, glm::vec3(1.0f, 0.0f, 0.0f));
 
         EXPECT_EQ(count_visible(visible, 0, front_count), front_count);

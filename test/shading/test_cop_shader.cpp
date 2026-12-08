@@ -11,28 +11,28 @@
 
 #include "cop_shader/cop_shader.h"
 #include "geometries/tetraeder_vector.h"
-#include "support/gpu_test_context.h"
+#include "device_factory.h"
 
 using namespace vat;
 using namespace vat::shading;
 
 class CoPShaderTest : public ::testing::Test {
 protected:
-    std::unique_ptr<vat::test::GpuTestContext> m_context;
+    std::unique_ptr<vat::gpu::IDevice> m_device;
 
     void SetUp() override {
         try {
-            m_context = std::make_unique<vat::test::GpuTestContext>(800, 800);
+            m_device = vat::gpu::create_device();
         } catch (const std::exception& e) {
-            FAIL() << "Cannot create OpenGL context: " << e.what();
+            FAIL() << "Cannot create GPU device: " << e.what();
         }
     }
 
-    void TearDown() override { m_context.reset(); }
+    void TearDown() override { m_device.reset(); }
 };
 
 TEST_F(CoPShaderTest, ShadeTetrahedron) {
-    CoPShader shader(800);
+    CoPShader shader(*m_device, 800);
 
     shader.set_vertices(std::span<const float>(vertices), std::span<const std::uint32_t>(triangle_ids));
 
@@ -93,7 +93,7 @@ TEST_F(CoPShaderTest, OccludedPlateStaysHidden) {
     append_quad(plate_vertices, plate_ids, 0.1f, 0.5f, 1);  // front, IDs 1-2
     append_quad(plate_vertices, plate_ids, -0.1f, 0.3f, 3); // rear, IDs 3-4
 
-    CoPShader shader(800);
+    CoPShader shader(*m_device, 800);
     ASSERT_EQ(shader.set_vertices(plate_vertices, plate_ids), 0);
     const std::vector<unsigned int> num_triangles_per_mesh{4};
     const std::vector<glm::mat4> model_matrices{glm::mat4(1.0f)};
@@ -108,7 +108,7 @@ TEST_F(CoPShaderTest, OccludedPlateStaysHidden) {
 }
 
 TEST_F(CoPShaderTest, ShadeBeforeSetVerticesThrows) {
-    CoPShader shader(800);
+    CoPShader shader(*m_device, 800);
     const std::vector<unsigned int> num_triangles_per_mesh{1};
     const std::vector<glm::mat4> model_matrices{glm::mat4(1.0f)};
     EXPECT_THROW(shader.shade_geometry(glm::vec3(1.0f, 0.0f, 0.0f), 1.0f, num_triangles_per_mesh, model_matrices),

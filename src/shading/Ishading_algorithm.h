@@ -12,8 +12,8 @@ namespace vat::shading {
  * Shading algorithms calculate the visibility of geometry triangles
  * based on their geometry and the direction of the incoming flow (relative velocity).
  * Implementations may use different techniques such as Z-buffering,
- * or other GPU-accelerated methods. The GPU implementations need their OpenGL context to be
- * current for every call.
+ * or other GPU-accelerated methods. The GPU implementations run on a gpu::IDevice that they are
+ * constructed with; like every device user they must be called from one thread at a time.
  */
 class IShadingAlgorithm {
 public:

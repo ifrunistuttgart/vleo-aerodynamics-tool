@@ -1,5 +1,5 @@
 #pragma once
-// GLSL bodies without a #version line: gl::with_glsl_preamble() prepends it and defines VAT_PUSH.
+// GLSL bodies without a #version line: the device prepends it (gpu::IDevice::create_pipeline) and defines VAT_PUSH.
 
 namespace vat::shading::binary_glsl {
 

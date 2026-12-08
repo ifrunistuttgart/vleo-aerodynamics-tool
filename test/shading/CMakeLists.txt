@@ -1,7 +1,4 @@
 find_package(GTest)
-find_package(OpenGL REQUIRED)
-find_package(glfw3 REQUIRED CONFIG)
-find_package(GLEW REQUIRED)
 find_package(glm REQUIRED CONFIG)
 find_package(spdlog REQUIRED CONFIG)
 
@@ -25,10 +22,8 @@ target_link_libraries(
     PRIVATE
         GTest::gtest_main
         spdlog::spdlog
-        OpenGL::GL
-        glfw
-        GLEW::GLEW
-        Vat::gl
+        Vat::gpu
+        Vat::gpu_runtime
         glm::glm
         shading
         core
