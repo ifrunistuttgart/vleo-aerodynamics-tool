@@ -321,6 +321,7 @@ int PixelForceTorqueCalculator::calc_aero_torque_force(const glm::vec3& v_rel__m
     const auto& integrated_textures =
         m_gpu->resolved_textures.empty() ? m_gpu->g_buffer_textures : m_gpu->resolved_textures;
     std::vector<const gpu::ITexture*> integrated;
+    integrated.reserve(integrated_textures.size());
     for (const auto& texture : integrated_textures) {
         integrated.push_back(texture.get());
     }

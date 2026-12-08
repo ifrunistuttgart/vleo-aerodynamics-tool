@@ -434,11 +434,13 @@ public:
 
         ScopedCurrentContext scope(m_state.context);
         std::vector<GlTexture*> colors;
+        colors.reserve(pass.color.size());
         for (gpu::ITexture* texture : pass.color) {
             colors.push_back(&checked_cast<GlTexture>(*texture, "texture"));
         }
         GlTexture* depth = pass.depth != nullptr ? &checked_cast<GlTexture>(*pass.depth, "texture") : nullptr;
         std::vector<GlTexture*> resolves;
+        resolves.reserve(pass.resolve.size());
         for (gpu::ITexture* texture : pass.resolve) {
             resolves.push_back(&checked_cast<GlTexture>(*texture, "texture"));
         }
@@ -591,6 +593,7 @@ private:
     /** @brief The cached framebuffer of an attachment set; a context must be current. */
     GLuint pass_framebuffer(const std::vector<GlTexture*>& colors, const GlTexture* depth) {
         std::vector<uint64_t> ids;
+        ids.reserve(colors.size() + 1);
         for (const GlTexture* color : colors) {
             ids.push_back(color->serial());
         }
@@ -634,6 +637,7 @@ private:
     /** @brief The cached framebuffer holding the resolve targets as attachments 0..n-1. */
     GLuint resolve_framebuffer() {
         std::vector<uint64_t> ids;
+        ids.reserve(m_resolves.size());
         for (const GlTexture* resolve : m_resolves) {
             ids.push_back(resolve->serial());
         }
