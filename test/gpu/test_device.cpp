@@ -793,6 +793,15 @@ TEST_F(BackendSelectionTest, OpenGlIsAvailableByDefaultBuild) {
     EXPECT_NE(std::find(backends.begin(), backends.end(), Backend::OpenGL), backends.end());
 }
 
+TEST_F(BackendSelectionTest, EveryAvailableBackendCanBeCreated) {
+    for (Backend backend : available_backends()) {
+        std::unique_ptr<IDevice> device;
+        ASSERT_NO_THROW(device = create_device(backend)) << to_string(backend);
+        ASSERT_NE(device, nullptr);
+        EXPECT_EQ(device->backend(), backend);
+    }
+}
+
 TEST_F(BackendSelectionTest, UnavailableBackendThrowsRuntimeError) {
     const std::vector<Backend> backends = available_backends();
     for (Backend backend : {Backend::OpenGL, Backend::Vulkan}) {

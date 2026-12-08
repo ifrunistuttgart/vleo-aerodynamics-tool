@@ -15,6 +15,7 @@ matlab_add_mex(
         core
         geometry
         Vat::gpu
+        Vat::gpu_runtime
         shading
         loads
         visualization

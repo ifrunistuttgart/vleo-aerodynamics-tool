@@ -17,6 +17,14 @@ option(BUILD_MATLAB_BINDINGS "Build MATLAB bindings" OFF)
 option(VAT_ENABLE_OPENGL "Build the OpenGL graphics backend" ON)
 option(VAT_ENABLE_VULKAN "Build the Vulkan graphics backend" OFF)
 
+# Step 2 of GRAPHICS_BACKEND_PLAN.md removes this guard together with adding the backend.
+if(VAT_ENABLE_VULKAN)
+    message(
+        FATAL_ERROR
+        "VAT_ENABLE_VULKAN=ON: the Vulkan backend is not implemented yet (GRAPHICS_BACKEND_PLAN.md step 2)"
+    )
+endif()
+
 # Keep SPDLOG_DEBUG active in all build configurations (including Release)
 add_compile_definitions(SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_DEBUG)
 

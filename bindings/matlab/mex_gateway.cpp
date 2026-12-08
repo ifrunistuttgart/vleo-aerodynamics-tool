@@ -20,6 +20,7 @@
 #include <spdlog/spdlog.h>
 
 #include "backend.h"
+#include "device_factory.h"
 #include "core.h"
 #include "sentman.h"
 #include "storch.h"
@@ -904,7 +905,7 @@ public:
                     return;
                 }
                 if (cmd == "setBackend") {
-                    // Only the name is validated here; a backend that is not built in or cannot start is
+                    // The name must be known and the backend built in; one that cannot start is
                     // reported when the first object that needs the GPU is created.
                     validate_input_size(inputs, 2);
                     validate_output_size(outputs, 0);
@@ -913,6 +914,15 @@ public:
                     const auto backend = vat::gpu::parse_backend(name);
                     if (!backend) {
                         throw std::invalid_argument("Unknown GPU backend: " + name);
+                    }
+                    const auto available = vat::gpu::available_backends();
+                    if (std::find(available.begin(), available.end(), *backend) == available.end()) {
+                        std::string names;
+                        for (const auto b : available) {
+                            names += (names.empty() ? "" : ", ") + vat::gpu::to_string(b);
+                        }
+                        throw std::invalid_argument("GPU backend '" + name +
+                                                    "' is not available in this build (available: " + names + ")");
                     }
                     vat::gpu::set_default_backend(*backend);
                     return;

@@ -20,6 +20,8 @@ std::unique_ptr<IDevice> create_device(std::optional<Backend> backend = std::nul
 /**
  * @brief Backends compiled in (CMake options VAT_ENABLE_OPENGL and VAT_ENABLE_VULKAN).
  *
+ * Exactly the backends create_device() can construct; both read the same table.
+ *
  * Defined in the gpu_runtime target, which knows what was built.
  */
 std::vector<Backend> available_backends();

@@ -9,6 +9,10 @@ namespace vat::gpu {
 
 /**
  * @brief Sets the backend that devices created afterwards use; thread safe.
+ *
+ * Does not check that the backend is built in: this target does not know. create_device() checks
+ * availability (see available_backends()) and throws if the backend is missing.
+ *
  * @param backend The backend; overrides the VAT_GPU_BACKEND environment variable.
  */
 void set_default_backend(Backend backend);
