@@ -22,3 +22,12 @@ repos:
         language: system
         files: \.m$
         exclude: ^matlab/(bin|resources)/
+
+      - id: include-boundary
+        name: graphics API include boundary
+        # Only src/gl, src/vk and test/gl may include OpenGL, GLFW, GLEW or Vulkan headers.
+        entry: '#\s*include\s*[<"](GL/|GLFW/|vulkan[/.])|glew\.h'
+        language: pygrep
+        types_or: [c, c++]
+        files: ^(src|bindings|examples|test)/
+        exclude: ^(src/(gl|vk)|test/gl)/

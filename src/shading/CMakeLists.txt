@@ -8,6 +8,7 @@ add_library(
     shading_algorithm_factory.cpp
     pixel_sizing.h
     pixel_sizing.cpp
+    triangle_layout.h
     visibility_reducer.h
     visibility_reducer.cpp
 )
@@ -19,7 +20,8 @@ target_include_directories(
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
         $<INSTALL_INTERFACE:include>
 )
-target_link_libraries(shading PUBLIC core glm::glm loads Vat::gl)
+target_link_libraries(shading PUBLIC core glm::glm loads Vat::gpu)
+target_link_libraries(shading PRIVATE Vat::gpu_runtime)
 # compute_mesh_quality(), for choosing num_pixel from the mesh.
 target_link_libraries(shading PRIVATE geometry)
 

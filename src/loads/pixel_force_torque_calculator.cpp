@@ -4,10 +4,12 @@
 #include "pixel_force_torque_calculator.h"
 #include "leeward_classification.h"
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <span>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <variant>
 #include <glm/glm.hpp>
 
@@ -15,88 +17,138 @@
 #include <spdlog/spdlog.h>
 
 // custom abstractions
+#include "device_factory.h"
 #include "flow_camera.h"
-#include "frame_buffer.h"
-#include "gl_helpers.h"
-#include "glfw_opengl_context.h"
-#include "memory_barrier.h"
-#include "scoped_context.h"
-#include "shader.h"
-#include "texture_2d.h"
-#include "vertex_array.h"
-#include "vertex_buffer.h"
-#include "vertex_buffer_layout.h"
+#include "gsi_parameter_block.h"
 #include "pixel_load_integrator.h"
-
-// embedded shader headers
-#include "shaders/pixel_loads_glsl.h"
+#include "pixel_shader_sources.h"
 
 namespace vat::loads {
 
-// The gl:: wrappers are this layer's own building blocks; unqualified use keeps
-// the OpenGL call sites readable. TU-local, so it never leaks through a header.
-using namespace gl;
+using gpu::FlowCamera;
+using gpu::make_flow_camera;
 
-// Everything that lives in the OpenGL context. The context is declared first so it is
-// destroyed last, after every object that owns GL names in it.
+// Everything that lives on the GPU. The device is declared first so it is destroyed last,
+// after every object created from it.
 struct PixelForceTorqueCalculator::GpuState {
-    std::unique_ptr<GlfwOpenGLContext> context;
+    std::unique_ptr<gpu::IDevice> device;
     // Force, torque and, with the pressure image, pressure, see pixel_loads_glsl.h.
-    std::vector<std::shared_ptr<Texture2D>> g_buffer_textures;
-    std::unique_ptr<FrameBuffer> g_buffer;
+    std::vector<std::unique_ptr<gpu::ITexture>> g_buffer_textures;
+    std::unique_ptr<gpu::ITexture> depth_target;
     // With MSAA: the G-buffer resolved (sample mean) into single-sample textures.
-    std::vector<std::shared_ptr<Texture2D>> resolved_textures;
-    std::unique_ptr<FrameBuffer> resolved;
-    std::unique_ptr<Shader> g_buffer_shader;
-    std::unique_ptr<VertexArray> vao;
+    std::vector<std::unique_ptr<gpu::ITexture>> resolved_textures;
+    std::unique_ptr<gpu::IGraphicsPipeline> g_buffer_pipeline;
+    std::unique_ptr<gpu::IBuffer> frame_buffer;   // the shader's `Frame` block, once per evaluation
+    std::unique_ptr<GsiParameterBlock> gsi_block; // layout of the model's `GsiParameters` block
+    std::unique_ptr<gpu::IBuffer> gsi_buffer;     // its buffer; null if the model has no parameters
+    std::unique_ptr<gpu::IBuffer> vertex_buffer;  // untransformed positions
+    std::unique_ptr<gpu::IBuffer> normal_buffer;  // per-vertex normals
     std::unique_ptr<PixelLoadIntegrator> integrator;
-
-    ~GpuState() {
-        if (!context) {
-            return;
-        }
-        context->make_current();
-        integrator.reset();
-        resolved.reset();
-        for (auto& texture : resolved_textures) {
-            texture.reset();
-        }
-        vao.reset();
-        g_buffer_shader.reset();
-        g_buffer.reset();
-        for (auto& texture : g_buffer_textures) {
-            texture.reset();
-        }
-    }
 };
 
 namespace {
 
-// `num_targets` RGBA32F targets, sampled texel by texel and never filtered, with
-// `num_samples` samples per pixel (1 = ordinary textures), plus the framebuffer over them.
+// `num_targets` RGBA32F targets, sampled texel by texel and never filtered, with `num_samples`
+// samples per pixel (1 = ordinary textures), plus, if `with_depth`, a depth target. Colour targets
+// of a multisampled G-buffer are rendered to; resolve targets (single-sample) are only sampled.
 // Returns false, with nothing left allocated, if the memory is not available.
-bool create_g_buffer(std::vector<std::shared_ptr<Texture2D>>& g_buffer_textures, std::unique_ptr<FrameBuffer>& g_buffer,
-                     unsigned int num_pixel, unsigned int num_samples, size_t num_targets) {
-    const int size = static_cast<int>(num_pixel);
-    bool allocated = true;
-    g_buffer_textures.assign(num_targets, nullptr);
-    for (auto& texture : g_buffer_textures) {
-        texture = std::make_shared<Texture2D>(size, size, GL_RGBA32F, GL_RGBA, GL_FLOAT, static_cast<int>(num_samples));
-        allocated = allocated && texture->is_valid();
-    }
-
-    if (allocated) {
-        g_buffer = std::make_unique<FrameBuffer>(num_pixel, num_pixel, num_samples);
-        g_buffer->attach_color_textures(g_buffer_textures);
-        g_buffer->unbind();
-        if (g_buffer->is_complete()) {
-            return true;
+bool create_g_buffer(gpu::IDevice& device, std::vector<std::unique_ptr<gpu::ITexture>>& textures,
+                     std::unique_ptr<gpu::ITexture>* depth, unsigned int num_pixel, unsigned int num_samples,
+                     size_t num_targets, std::uint32_t usage) {
+    try {
+        for (size_t i = 0; i < num_targets; ++i) {
+            gpu::TextureDesc desc{};
+            desc.width = num_pixel;
+            desc.height = num_pixel;
+            desc.format = gpu::Format::RGBA32F;
+            desc.samples = num_samples;
+            desc.usage = usage;
+            textures.push_back(device.create_texture(desc));
         }
+        if (depth != nullptr) {
+            gpu::TextureDesc desc{};
+            desc.width = num_pixel;
+            desc.height = num_pixel;
+            desc.format = gpu::Format::Depth;
+            desc.samples = num_samples;
+            desc.usage = gpu::DepthTarget;
+            *depth = device.create_texture(desc);
+        }
+        return true;
+    } catch (const gpu::OutOfMemory&) {
+        textures.clear();
+        if (depth != nullptr) {
+            depth->reset();
+        }
+        return false;
     }
-    g_buffer.reset();
-    g_buffer_textures.clear();
-    return false;
 }
+
+/**
+ * @brief Allocates the G-buffer for `num_samples` and checks that the final pass can render into it.
+ *
+ * With MSAA the samples are resolved by the device (sample mean) into a single-sample copy, which
+ * the integration reads: much faster than fetching every sample there.
+ * @return false, with nothing left allocated, if the memory is not available or the device rejects
+ * the targets (gpu::OutOfMemory).
+ */
+bool create_render_targets(gpu::IDevice& device, std::vector<std::unique_ptr<gpu::ITexture>>& g_buffer_textures,
+                           std::unique_ptr<gpu::ITexture>& depth_target,
+                           std::vector<std::unique_ptr<gpu::ITexture>>& resolved_textures, unsigned int num_pixel,
+                           unsigned int num_samples, size_t num_targets) {
+    const auto release = [&] {
+        g_buffer_textures.clear();
+        depth_target.reset();
+        resolved_textures.clear();
+    };
+    if (!create_g_buffer(device, g_buffer_textures, &depth_target, num_pixel, num_samples, num_targets,
+                         gpu::RenderTarget | gpu::Sampled)) {
+        return false;
+    }
+    if (num_samples > 1 &&
+        !create_g_buffer(device, resolved_textures, nullptr, num_pixel, 1, num_targets, gpu::Sampled)) {
+        release();
+        return false;
+    }
+    gpu::RenderPassDesc pass;
+    for (const auto& texture : g_buffer_textures) {
+        pass.color.push_back(texture.get());
+    }
+    pass.depth = depth_target.get();
+    for (const auto& texture : resolved_textures) {
+        pass.resolve.push_back(texture.get());
+    }
+    try {
+        device.check_render_targets(pass);
+    } catch (const gpu::OutOfMemory&) {
+        release();
+        return false;
+    }
+    return true;
+}
+
+using pixel_shader_sources::FRAME_BINDING; // `Frame` block of the G-buffer shaders
+
+/** @brief std140 mirror of the G-buffer shaders' `PushConstants` block; a mat3 is three vec4 columns. */
+struct alignas(16) PushConstants {
+    glm::mat4 model;            // offset 0
+    glm::vec4 normal_matrix[3]; // offset 64; columns, w unused
+};
+static_assert(sizeof(PushConstants) == 112, "PushConstants must match the std140 layout of the GLSL block");
+static_assert(offsetof(PushConstants, normal_matrix) == 64);
+
+/** @brief std140 mirror of the G-buffer shaders' `Frame` block. */
+struct alignas(16) FrameBlock {
+    glm::mat4 view_projection; // offset 0
+    float v_rel__m_per_s[3];   // offset 64 (vec3)
+    float surface_temp__K;     // offset 76, packs into the vec3's last slot
+    float min_cos_delta;       // offset 80
+    float edge_on_threshold;   // offset 84
+    float padding[2];          // block size is a multiple of 16
+};
+static_assert(sizeof(FrameBlock) == 96, "FrameBlock must match the std140 layout of the GLSL block");
+static_assert(offsetof(FrameBlock, v_rel__m_per_s) == 64 && offsetof(FrameBlock, surface_temp__K) == 76);
+static_assert(offsetof(FrameBlock, min_cos_delta) == 80 && offsetof(FrameBlock, edge_on_threshold) == 84);
 
 } // namespace
 
@@ -121,17 +173,14 @@ PixelForceTorqueCalculator::PixelForceTorqueCalculator(IGeometryShadingData& geo
             "PixelForceTorqueCalculator: num_msaa_samples must be at least 1 (1 = no anti-aliasing)");
     }
 
-    // The window is never shown and never drawn to; all rendering goes to the G-buffer.
-    m_gpu->context = std::make_unique<GlfwOpenGLContext>(64, 64, "Pixel Load Renderer", false);
-    ScopedCurrentContext current(*m_gpu->context);
+    m_gpu->device = gpu::create_device();
+    gpu::IDevice& device = *m_gpu->device;
 
-    // The G-buffer has multisampled colour textures and a multisampled depth renderbuffer,
+    // The G-buffer has multisampled colour textures and a multisampled depth target,
     // so both limits apply.
-    GLint max_color_samples = 1;
-    GLint max_samples = 1;
-    GLCall(glGetIntegerv(GL_MAX_COLOR_TEXTURE_SAMPLES, &max_color_samples));
-    GLCall(glGetIntegerv(GL_MAX_SAMPLES, &max_samples));
-    const auto driver_limit = static_cast<unsigned int>(std::max(1, std::min(max_color_samples, max_samples)));
+    const gpu::Limits limits = device.limits();
+    const auto driver_limit = static_cast<unsigned int>(
+        std::max<std::uint32_t>(1, std::min(limits.max_color_samples, limits.max_depth_samples)));
     m_num_msaa_samples = std::min(num_msaa_samples, driver_limit);
     if (m_num_msaa_samples < num_msaa_samples) {
         SPDLOG_WARN("Requested {} MSAA samples, the driver allows {}; using {}.", num_msaa_samples, driver_limit,
@@ -142,7 +191,10 @@ PixelForceTorqueCalculator::PixelForceTorqueCalculator(IGeometryShadingData& geo
     const size_t num_targets = m_keep_pressure_image ? 3 : 2;
     // The memory for num_pixel^2 * samples * targets * 16 B can still be too much even within
     // the driver's limit, so halve the sample count until the G-buffer can be allocated.
-    while (!create_g_buffer(m_gpu->g_buffer_textures, m_gpu->g_buffer, num_pixel, m_num_msaa_samples, num_targets)) {
+    // Allocating is not enough, the driver can still reject the sample count as a render target
+    // (incomplete framebuffer), so the final pass is checked too. Same structure as BinaryShader.
+    while (!create_render_targets(device, m_gpu->g_buffer_textures, m_gpu->depth_target, m_gpu->resolved_textures,
+                                  num_pixel, m_num_msaa_samples, num_targets)) {
         if (m_num_msaa_samples == 1) {
             SPDLOG_ERROR("PixelForceTorqueCalculator: could not allocate the {}x{} G-buffer", num_pixel, num_pixel);
             throw std::runtime_error("PixelForceTorqueCalculator: could not allocate the G-buffer");
@@ -153,38 +205,40 @@ PixelForceTorqueCalculator::PixelForceTorqueCalculator(IGeometryShadingData& geo
         m_num_msaa_samples = fewer;
     }
 
-    // With MSAA the samples are resolved in hardware (glBlitFramebuffer) into a single-sample
-    // copy, which the integration reads: much faster than fetching every sample there.
-    if (m_num_msaa_samples > 1 &&
-        !create_g_buffer(m_gpu->resolved_textures, m_gpu->resolved, num_pixel, 1, num_targets)) {
-        SPDLOG_ERROR("PixelForceTorqueCalculator: could not allocate the {}x{} resolved G-buffer", num_pixel,
-                     num_pixel);
-        throw std::runtime_error("PixelForceTorqueCalculator: could not allocate the resolved G-buffer");
-    }
-
     // The model is evaluated once per pixel and triangle, with MSAA at the mean of the covered
     // samples (see g_buffer_fragment_shader).
-    ShaderSource fragment(pixel_glsl::g_buffer_fragment_shader);
-    fragment.set("num_msaa_samples", m_num_msaa_samples)
-        .set("write_pressure", m_keep_pressure_image ? 1 : 0)
-        .set("gsi_model", gsi_glsl);
-    m_gpu->g_buffer_shader = std::make_unique<Shader>(ShaderSource(pixel_glsl::g_buffer_vertex_shader), fragment);
+    // The sample positions of the G-buffer are constant for its lifetime; they go into the
+    // shader as a constant array, so they are queried before it is compiled.
+    std::string sample_offsets;
     if (m_num_msaa_samples > 1) {
-        // The sample positions of the G-buffer, constant for its lifetime.
-        std::vector<glm::vec2> offsets(m_num_msaa_samples);
-        m_gpu->g_buffer->bind();
-        for (unsigned int s = 0; s < m_num_msaa_samples; ++s) {
-            GLfloat position[2] = {0.5f, 0.5f};
-            GLCall(glGetMultisamplefv(GL_SAMPLE_POSITION, s, position));
-            offsets[s] = glm::vec2(position[0], position[1]) - 0.5f;
-        }
-        m_gpu->g_buffer->unbind();
-        m_gpu->g_buffer_shader->bind();
-        m_gpu->g_buffer_shader->set_uniform_2fv("u_sample_offsets", offsets);
+        sample_offsets = pixel_shader_sources::sample_offsets_declaration(device.sample_positions(m_num_msaa_samples));
     }
-    m_gpu->g_buffer_shader->unbind();
+    // The model's parameters live in a generated uniform block that precedes its source.
+    m_gpu->gsi_block = std::make_unique<GsiParameterBlock>(m_gsi_model.glsl_uniforms(AeroConditions{}));
 
-    m_gpu->integrator = std::make_unique<PixelLoadIntegrator>(num_pixel, m_keep_pressure_image);
+    gpu::GraphicsPipelineDesc pipeline_desc;
+    pipeline_desc.vertex_glsl = pixel_shader_sources::g_buffer_vertex_body();
+    pipeline_desc.fragment_glsl = pixel_shader_sources::g_buffer_fragment_body(
+        m_num_msaa_samples, m_keep_pressure_image, sample_offsets, m_gpu->gsi_block->declaration() + gsi_glsl);
+    pipeline_desc.inputs = {{0, 0, gpu::VertexFormat::Float3}, {1, 1, gpu::VertexFormat::Float3}};
+    pipeline_desc.topology = gpu::Topology::Triangles;
+    // Leeward faces are culled, as in the Binary and CoP shaders. On a two-sided plate
+    // the leeward face lies exactly on the windward one; drawn, it could win the depth
+    // tie and hide it. Closed or two-sided geometry needs no leeward face to shadow.
+    pipeline_desc.cull_back = true;
+    pipeline_desc.depth_compare = gpu::CompareOp::Less;
+    pipeline_desc.depth_write = true;
+    pipeline_desc.color_formats.assign(num_targets, gpu::Format::RGBA32F);
+    pipeline_desc.samples = m_num_msaa_samples;
+    pipeline_desc.push_constant_bytes = sizeof(PushConstants);
+    m_gpu->g_buffer_pipeline = device.create_pipeline(pipeline_desc);
+
+    m_gpu->frame_buffer = device.create_buffer({sizeof(FrameBlock), gpu::BufferUsage::Uniform});
+    if (!m_gpu->gsi_block->empty()) {
+        m_gpu->gsi_buffer = device.create_buffer({m_gpu->gsi_block->size_bytes(), gpu::BufferUsage::Uniform});
+    }
+
+    m_gpu->integrator = std::make_unique<PixelLoadIntegrator>(device, num_pixel, m_keep_pressure_image);
 
     // Raw geometry: the model matrices are applied on the GPU. Normals are per
     // triangle, so each one is repeated for the triangle's three de-indexed vertices.
@@ -198,18 +252,10 @@ PixelForceTorqueCalculator::PixelForceTorqueCalculator(IGeometryShadingData& geo
             }
         }
     }
-
-    m_gpu->vao = std::make_unique<VertexArray>();
-    VertexBufferLayout layout_vertices;
-    layout_vertices.push<float>(3); // vec3 position
-    VertexBuffer vb(vertices.data(), static_cast<unsigned int>(sizeof(float) * vertices.size()));
-    m_gpu->vao->add_buffer(vb, layout_vertices);
-
-    VertexBufferLayout layout_normals;
-    layout_normals.push<float>(3); // vec3 normal
-    VertexBuffer vb_normals(vertex_normals.data(), static_cast<unsigned int>(sizeof(float) * vertex_normals.size()));
-    m_gpu->vao->add_buffer(vb_normals, layout_normals);
-    m_gpu->vao->unbind();
+    m_gpu->vertex_buffer =
+        device.create_buffer({sizeof(float) * vertices.size(), gpu::BufferUsage::Vertex}, std::as_bytes(vertices));
+    m_gpu->normal_buffer = device.create_buffer({sizeof(float) * vertex_normals.size(), gpu::BufferUsage::Vertex},
+                                                std::as_bytes(std::span<const float>(vertex_normals)));
 
     SPDLOG_DEBUG("PixelForceTorqueCalculator ready ({} triangles, {}x{} pixels)", m_geometry.get_num_triangles(),
                  num_pixel, num_pixel);
@@ -239,76 +285,86 @@ int PixelForceTorqueCalculator::calc_aero_torque_force(const glm::vec3& v_rel__m
         return 0;
     }
 
-    ScopedCurrentContext current(*m_gpu->context);
+    gpu::IDevice& device = *m_gpu->device;
 
     // Pass 1: G-buffer of the front-most surface along the flow.
     const float bounding_sphere_radius = m_geometry.get_bounding_sphere_radius();
     const FlowCamera camera = make_flow_camera(glm::normalize(v_rel__m_per_s), bounding_sphere_radius);
-    const glm::mat4 view_projection = camera.projection * camera.view;
+    const glm::mat4 projection = device.clip_correction() * camera.projection;
+    const glm::mat4 view_projection = projection * camera.view;
 
-    m_gpu->g_buffer->bind();
-    GLCall(glViewport(0, 0, static_cast<GLsizei>(m_num_pixel), static_cast<GLsizei>(m_num_pixel)));
-    // Leeward faces are culled, as in the Binary and CoP shaders. On a two-sided plate
-    // the leeward face lies exactly on the windward one; drawn, it could win the depth
-    // tie and hide it. Closed or two-sided geometry needs no leeward face to shadow.
-    GLCall(glEnable(GL_CULL_FACE));
-    GLCall(glCullFace(GL_BACK));
-    GLCall(glFrontFace(GL_CCW));
-    GLCall(glEnable(GL_DEPTH_TEST));
-    GLCall(glDepthFunc(GL_LESS));
-    GLCall(glDepthMask(GL_TRUE));
-    GLCall(glEnable(GL_MULTISAMPLE)); // no effect on a single-sample framebuffer
-    m_gpu->g_buffer->clear();
-
-    m_gpu->g_buffer_shader->bind();
-    // The model is evaluated in this pass, see g_buffer_fragment_shader.
-    Shader& shader = *m_gpu->g_buffer_shader;
-    shader.set_uniform_mat4f("u_view_projection", view_projection);
-    shader.set_uniform_3f("u_v_rel", v_rel__m_per_s);
-    shader.set_uniform_1f("u_surface_temp", surface_temp__K);
-    shader.set_uniform_1f("u_min_cos_delta", m_min_cos_delta);
-    shader.set_uniform_1f("u_edge_on_threshold", edge_on_threshold(rel_speed));
-    for (const GlslUniform& uniform : m_gsi_model.glsl_uniforms(aero)) {
-        std::visit(
-            [&](auto value) {
-                if constexpr (std::is_same_v<decltype(value), int>) {
-                    shader.set_uniform_1i(uniform.name, value);
-                } else {
-                    shader.set_uniform_1f(uniform.name, value);
-                }
-            },
-            uniform.value);
+    // The model is evaluated in this pass, see g_buffer_fragment_shader. The uniform buffers are
+    // written before the command list is opened.
+    FrameBlock frame{};
+    frame.view_projection = view_projection;
+    frame.v_rel__m_per_s[0] = v_rel__m_per_s.x;
+    frame.v_rel__m_per_s[1] = v_rel__m_per_s.y;
+    frame.v_rel__m_per_s[2] = v_rel__m_per_s.z;
+    frame.surface_temp__K = surface_temp__K;
+    frame.min_cos_delta = m_min_cos_delta;
+    frame.edge_on_threshold = edge_on_threshold(rel_speed);
+    m_gpu->frame_buffer->upload(std::as_bytes(std::span<const FrameBlock>(&frame, 1)));
+    if (m_gpu->gsi_buffer) {
+        m_gpu->gsi_buffer->upload(m_gpu->gsi_block->pack(m_gsi_model.glsl_uniforms(aero)));
     }
-    m_gpu->vao->bind();
+
+    gpu::Bindings bindings;
+    bindings.uniform_buffers = {{FRAME_BINDING, m_gpu->frame_buffer.get()}};
+    if (m_gpu->gsi_buffer) {
+        bindings.uniform_buffers.emplace_back(GsiParameterBlock::BINDING, m_gpu->gsi_buffer.get());
+    }
+    gpu::IBuffer* const vertex_buffers[] = {m_gpu->vertex_buffer.get(), m_gpu->normal_buffer.get()};
+
+    gpu::RenderPassDesc pass;
+    for (const auto& texture : m_gpu->g_buffer_textures) {
+        pass.color.push_back(texture.get());
+    }
+    pass.depth = m_gpu->depth_target.get();
+    // MSAA: average the samples of each pixel. Uncovered samples hold the clear value 0, so
+    // each pixel gets the mean load of its samples and w of target 0 the coverage.
+    for (const auto& texture : m_gpu->resolved_textures) {
+        pass.resolve.push_back(texture.get());
+    }
+    pass.clear_color = glm::vec4(0.0f);
+    pass.clear_depth = 1.0f;
+
     std::span<const glm::mat4> model_matrices = m_geometry.get_model_matrices();
     std::span<const unsigned int> num_triangles_per_mesh = m_geometry.get_num_triangles_per_mesh();
+
+    const std::unique_ptr<gpu::ICommandList> commands = device.begin();
+    commands->begin_render_pass(pass);
+    commands->bind_pipeline(*m_gpu->g_buffer_pipeline);
+    commands->bind_vertex_buffers(vertex_buffers);
+    commands->bind(bindings);
     unsigned int offset = 0;
     for (size_t i = 0; i < num_triangles_per_mesh.size(); i++) {
         const glm::mat4& model = model_matrices[i];
         // Same normal transform as RotatableMeshGeometry applies on the CPU.
         const glm::mat3 normal_matrix = glm::transpose(glm::inverse(glm::mat3(model)));
-        m_gpu->g_buffer_shader->set_uniform_mat4f("u_model", model);
-        m_gpu->g_buffer_shader->set_uniform_mat3f("u_normal_matrix", normal_matrix);
-        GLCall(glDrawArrays(GL_TRIANGLES, offset, static_cast<GLsizei>(num_triangles_per_mesh[i] * 3)));
+        PushConstants push{};
+        push.model = model;
+        for (int column = 0; column < 3; ++column) {
+            push.normal_matrix[column] = glm::vec4(normal_matrix[column], 0.0f);
+        }
+        commands->push_constants(std::as_bytes(std::span<const PushConstants>(&push, 1)));
+        commands->draw(offset, num_triangles_per_mesh[i] * 3);
         offset += num_triangles_per_mesh[i] * 3;
     }
-    m_gpu->vao->unbind();
-    m_gpu->g_buffer_shader->unbind();
-    m_gpu->g_buffer->unbind();
-    memory_barrier(Barrier::TextureFetch);
+    commands->end_render_pass();
+    device.submit_and_wait(*commands);
 
-    // MSAA: average the samples of each pixel in hardware. Uncovered samples hold the clear
-    // value 0, so each pixel gets the mean load of its samples and w of target 0 the coverage.
-    if (m_gpu->resolved) {
-        m_gpu->g_buffer->resolve_color_into(*m_gpu->resolved);
+    const auto& integrated_textures =
+        m_gpu->resolved_textures.empty() ? m_gpu->g_buffer_textures : m_gpu->resolved_textures;
+    std::vector<const gpu::ITexture*> integrated;
+    integrated.reserve(integrated_textures.size());
+    for (const auto& texture : integrated_textures) {
+        integrated.push_back(texture.get());
     }
-    const auto& integrated_textures = m_gpu->resolved ? m_gpu->resolved_textures : m_gpu->g_buffer_textures;
 
     // Pass 2
     const float pixel_edge__m = 2.0f * bounding_sphere_radius / static_cast<float>(m_num_pixel);
     const float pixel_area__m2 = pixel_edge__m * pixel_edge__m;
-    const PixelLoadIntegrator::Sums sums =
-        m_gpu->integrator->integrate(integrated_textures, pixel_area__m2, m_pressure_image);
+    const PixelLoadIntegrator::Sums sums = m_gpu->integrator->integrate(integrated, pixel_area__m2, m_pressure_image);
 
     glm::dvec3 force_sum__N = sums.force__N;
     glm::dvec3 torque_sum__Nm = sums.torque__Nm;

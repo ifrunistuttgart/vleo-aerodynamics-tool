@@ -14,6 +14,8 @@ matlab_add_mex(
         gsi_models
         core
         geometry
+        Vat::gpu
+        Vat::gpu_runtime
         shading
         loads
         visualization

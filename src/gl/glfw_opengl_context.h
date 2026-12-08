@@ -12,8 +12,8 @@ namespace vat::gl {
  * glfwInit/glfwTerminate are process-global, so they are reference counted here:
  * the library is initialised for the first context and only torn down once the
  * last one is gone. Several contexts may therefore be alive at the same time. The
- * reference count is a plain static, so contexts must be created and destroyed from one
- * thread.
+ * reference count is a plain static and GLFW requires glfwInit, window creation and glfwTerminate on
+ * the main thread, so contexts must be created and destroyed on the main thread.
  */
 class GlfwOpenGLContext {
 private:

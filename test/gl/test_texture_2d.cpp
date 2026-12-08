@@ -10,13 +10,9 @@
 #include <utility>
 #include <vector>
 
-#include "compute_shader.h"
-#include "frame_buffer.h"
 #include "gl_helpers.h"
 #include "glfw_opengl_context.h"
-#include "memory_barrier.h"
 #include "scoped_context.h"
-#include "shader_storage_buffer.h"
 #include "texture_2d.h"
 
 using namespace vat::gl;
@@ -78,21 +74,6 @@ TEST_F(Texture2DTest, ClearZeroesTheTexture) {
     EXPECT_EQ(texture.read_back_float(), std::vector<float>(16, 0.0f));
 }
 
-TEST_F(Texture2DTest, FrameBufferClearClearsAttachedTextures) {
-    auto texture = std::make_shared<Texture2D>(4, 4, GL_R32F, GL_RED, GL_FLOAT);
-    const std::vector<float> ones(16, 1.0f);
-    texture->bind();
-    GLCall(glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_RED, GL_FLOAT, ones.data()));
-    texture->unbind();
-
-    const std::array<std::shared_ptr<Texture2D>, 1> attachments{texture};
-    FrameBuffer frame_buffer(4, 4);
-    frame_buffer.attach_color_textures(attachments);
-    frame_buffer.clear();
-    frame_buffer.unbind();
-    EXPECT_EQ(texture->read_back_float(), std::vector<float>(16, 0.0f));
-}
-
 TEST_F(Texture2DTest, MultisampleUsesMultisampleTargetAndCannotBeReadBack) {
     const int samples = std::min(4, max_color_samples());
     if (samples < 2) {
@@ -126,99 +107,4 @@ TEST_F(Texture2DTest, MoveTransfersOwnership) {
     EXPECT_EQ(assigned.get_texture_id(), id);
     EXPECT_FALSE(moved.is_valid()); // NOLINT(bugprone-use-after-move)
     EXPECT_EQ(assigned.get_width(), 4);
-}
-
-TEST_F(Texture2DTest, FrameBufferTakesSamplesFromTextures) {
-    const int samples = std::min(4, max_color_samples());
-    auto a = std::make_shared<Texture2D>(16, 16, GL_RGBA32F, GL_RGBA, GL_FLOAT, samples);
-    auto b = std::make_shared<Texture2D>(16, 16, GL_RGBA32F, GL_RGBA, GL_FLOAT, samples);
-    ASSERT_TRUE(a->is_valid());
-    ASSERT_TRUE(b->is_valid());
-
-    const std::array<std::shared_ptr<Texture2D>, 2> attachments{a, b};
-    FrameBuffer frame_buffer(16, 16, samples);
-    frame_buffer.attach_color_textures(attachments);
-    frame_buffer.unbind();
-    EXPECT_TRUE(frame_buffer.is_complete());
-}
-
-TEST_F(Texture2DTest, FrameBufferRejectsMismatchedTextures) {
-    auto a = std::make_shared<Texture2D>(16, 16, GL_RGBA32F, GL_RGBA, GL_FLOAT);
-    auto b = std::make_shared<Texture2D>(8, 8, GL_RGBA32F, GL_RGBA, GL_FLOAT);
-    const std::array<std::shared_ptr<Texture2D>, 2> attachments{a, b};
-    FrameBuffer frame_buffer(16, 16);
-    EXPECT_THROW(frame_buffer.attach_color_textures(attachments), std::invalid_argument);
-    EXPECT_TRUE(frame_buffer.is_complete()); // unchanged: still the depth-only framebuffer
-}
-
-TEST_F(Texture2DTest, FrameBufferRejectsNullTexture) {
-    const std::array<std::shared_ptr<Texture2D>, 1> attachments{nullptr};
-    FrameBuffer frame_buffer(16, 16);
-    EXPECT_THROW(frame_buffer.attach_color_textures(attachments), std::invalid_argument);
-}
-
-TEST_F(Texture2DTest, FrameBufferKeepsAttachedTexturesAlive) {
-    FrameBuffer frame_buffer(4, 4);
-    {
-        auto texture = std::make_shared<Texture2D>(4, 4, GL_R32F, GL_RED, GL_FLOAT);
-        const std::array<std::shared_ptr<Texture2D>, 1> attachments{texture};
-        frame_buffer.attach_color_textures(attachments);
-    } // the caller's reference is gone, the framebuffer's is not
-    frame_buffer.clear();
-    frame_buffer.unbind();
-    EXPECT_TRUE(frame_buffer.is_complete());
-}
-
-// --- ShaderStorageBuffer, ComputeShader::dispatch and memory_barrier ---
-
-TEST_F(Texture2DTest, ShaderStorageBufferRoundTripsData) {
-    const std::vector<float> data{1.0f, 2.0f, 3.0f, 4.0f};
-    const ShaderStorageBuffer buffer(std::as_bytes(std::span<const float>(data)), BufferUsage::DynamicRead);
-    EXPECT_EQ(buffer.get_size_bytes(), data.size() * sizeof(float));
-
-    std::vector<float> read(data.size());
-    buffer.read_back(std::span<float>(read));
-    EXPECT_EQ(read, data);
-
-    std::vector<float> too_big(data.size() + 1);
-    EXPECT_THROW(buffer.read_back(std::span<float>(too_big)), std::out_of_range);
-}
-
-TEST_F(Texture2DTest, ShaderStorageBufferClearZeroesIt) {
-    const std::vector<std::uint32_t> data{7u, 8u, 9u};
-    const ShaderStorageBuffer buffer(std::as_bytes(std::span<const std::uint32_t>(data)), BufferUsage::DynamicRead);
-    buffer.clear();
-
-    std::vector<std::uint32_t> read(data.size(), 1u);
-    buffer.read_back(std::span<std::uint32_t>(read));
-    EXPECT_EQ(read, std::vector<std::uint32_t>(data.size(), 0u));
-}
-
-TEST_F(Texture2DTest, ShaderStorageBufferMoveTransfersOwnership) {
-    ShaderStorageBuffer source(16);
-    const unsigned int id = source.get_buffer_id();
-    ASSERT_NE(id, 0u);
-
-    ShaderStorageBuffer moved(std::move(source));
-    EXPECT_EQ(moved.get_buffer_id(), id);
-    EXPECT_EQ(source.get_buffer_id(), 0u); // NOLINT(bugprone-use-after-move): the state is specified
-}
-
-TEST_F(Texture2DTest, ComputeShaderDispatchWritesToBuffer) {
-    ComputeShader shader(R"GLSL(
-#version 430
-layout(local_size_x = 4) in;
-layout(std430, binding = 0) buffer Out { uint values[]; };
-void main() { values[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x + 1u; }
-)GLSL");
-    const ShaderStorageBuffer buffer(8 * sizeof(std::uint32_t));
-    buffer.bind_base(0);
-    shader.bind();
-    shader.dispatch(2);
-    memory_barrier(Barrier::ShaderStorage | Barrier::BufferUpdate);
-    shader.unbind();
-
-    std::vector<std::uint32_t> read(8);
-    buffer.read_back(std::span<std::uint32_t>(read));
-    EXPECT_EQ(read, (std::vector<std::uint32_t>{1, 2, 3, 4, 5, 6, 7, 8}));
 }

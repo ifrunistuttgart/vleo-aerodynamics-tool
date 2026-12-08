@@ -6,32 +6,21 @@ find_package(glm REQUIRED CONFIG)
 
 add_library(
     gl
-    compute_shader.cpp
-    compute_shader.h
-    flow_camera.cpp
-    flow_camera.h
-    frame_buffer.cpp
-    frame_buffer.h
+    gl_command_list.cpp
+    gl_device.cpp
+    gl_device_internal.h
+    gl_pipelines.cpp
+    gl_resources.cpp
+    gl_device.h
+    glsl_preamble.cpp
+    glsl_preamble.h
     gl_helpers.cpp
     gl_helpers.h
     glfw_opengl_context.cpp
     glfw_opengl_context.h
-    memory_barrier.cpp
-    memory_barrier.h
     scoped_context.h
-    shader.cpp
-    shader.h
-    shader_source.cpp
-    shader_source.h
-    shader_storage_buffer.cpp
-    shader_storage_buffer.h
     texture_2d.cpp
     texture_2d.h
-    vertex_array.cpp
-    vertex_array.h
-    vertex_buffer.cpp
-    vertex_buffer.h
-    vertex_buffer_layout.h
 )
 
 target_compile_features(gl PRIVATE cxx_std_20)
@@ -42,8 +31,10 @@ target_include_directories(
         $<INSTALL_INTERFACE:include>
 )
 
-# PUBLIC because the wrapper headers expose GL and glm types to their users.
-target_link_libraries(gl PUBLIC OpenGL::GL glfw GLEW::GLEW glm::glm)
-target_link_libraries(gl PRIVATE spdlog::spdlog)
+# PUBLIC: glfw_opengl_context.h and gl_helpers.h expose GL, GLEW and GLFW types.
+# Vat::gpu: gl implements its interfaces and uses ShaderSource.
+# glm is only used in the .cpp files, so it stays PRIVATE.
+target_link_libraries(gl PUBLIC OpenGL::GL glfw GLEW::GLEW Vat::gpu)
+target_link_libraries(gl PRIVATE glm::glm spdlog::spdlog)
 
 add_library(Vat::gl ALIAS gl)

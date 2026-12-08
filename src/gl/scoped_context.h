@@ -14,20 +14,29 @@ namespace vat::gl {
 class ScopedCurrentContext {
 public:
     /**
-     * @brief Remembers the current context and makes `context` current.
+     * @brief Remembers the current context and makes `context` current, unless it already is
+     * (then neither the switch nor the restore happens).
      * @param context Context to make current; must outlive the guard.
      */
     explicit ScopedCurrentContext(const GlfwOpenGLContext& context) : m_previous(glfwGetCurrentContext()) {
-        context.make_current();
+        m_switched = m_previous != context.window();
+        if (m_switched) {
+            context.make_current();
+        }
     }
 
-    ~ScopedCurrentContext() { glfwMakeContextCurrent(m_previous); }
+    ~ScopedCurrentContext() {
+        if (m_switched) {
+            glfwMakeContextCurrent(m_previous);
+        }
+    }
 
     ScopedCurrentContext(const ScopedCurrentContext&) = delete;
     ScopedCurrentContext& operator=(const ScopedCurrentContext&) = delete;
 
 private:
     GLFWwindow* m_previous;
+    bool m_switched = false;
 };
 
 } // namespace vat::gl

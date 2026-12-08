@@ -20,6 +20,7 @@ glm = "*"
 gtest = "*"
 spdlog = "*"
 cgal-cpp = "*"
+shaderc = "*"
 
 # conda-forge's compiler activation exports VS-generator defaults that override
 # the Ninja generator in our presets.

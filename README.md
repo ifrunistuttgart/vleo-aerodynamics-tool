@@ -42,9 +42,11 @@ Geometry and models are initialized once; each subsequent change in flow directi
 - **Windows 10/11.** (Linux/MacOS support is WIP)
 - **Visual Studio 2022 Build Tools** (C++ workload). The one dependency you install by hand:
   conda-forge can locate an installed compiler but may not redistribute `cl.exe` itself.
-- **A GPU and driver supporting OpenGL 4.3 core profile.** The shading pipeline requires it.
+- **A GPU and driver supporting OpenGL 4.3 core profile.** OpenGL is the only GPU backend so
+  far; see [GPU backends](#gpu-backends).
 - **[pixi](https://pixi.sh)**, which provisions everything else — CMake, Ninja, VTK, assimp,
-  GLEW, GLFW, glm, spdlog, CGAL — into a project-local environment.
+  GLEW, GLFW (both used only inside the OpenGL backend), glm, spdlog, CGAL — into a
+  project-local environment.
 - **MATLAB R2024a or newer**, optional, only for the MATLAB bindings.
 
 ## Install and run
@@ -90,6 +92,29 @@ the atmosphere*, expressed in the body frame — the orange vector above.
 interfaces, so any one of them can be replaced without touching the others. See
 [docs/architecture.md](docs/architecture.md) for the class diagram and a walkthrough of how a
 single evaluation flows through them.
+
+## GPU backends
+
+All GPU work goes through the backend-neutral layer `vat::gpu` (`src/gpu/`); only the backend
+itself includes graphics API headers. Today the one backend is `opengl` (OpenGL 4.3 core); a
+`vulkan` backend is planned and is rejected with an error until it is built in. The backend is
+chosen when an object that needs the GPU (a shading pipeline or a calculator) is created, and
+each such object keeps its own device. In order of precedence:
+
+```cpp
+vat::gpu::set_default_backend(vat::gpu::Backend::OpenGL);   // C++, before creating objects
+```
+
+```matlab
+vat.setBackend("opengl")     % MATLAB, case-insensitive; vat.getBackend() returns the current one
+```
+
+```powershell
+$env:VAT_GPU_BACKEND = "opengl"                              # environment variable, the default
+```
+
+`vat::gpu::available_backends()` lists what was compiled in. An unavailable backend is reported
+as an error when the object is created, not when it is selected.
 
 ## Minimal example (C++)
 

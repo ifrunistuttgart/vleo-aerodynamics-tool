@@ -104,11 +104,6 @@ TEST(PixelSizingTest, PipelineRendersAtTheRequestedResolutionBeyondTheScreen) {
     ShadingPipeline pipeline(geometry, ShadingAlgorithmType::CoP, num_pixel);
     const std::vector<float> visibility = pipeline.shade(glm::vec3(0.0f, 0.0f, 1.0f));
 
-    GLint viewport[4] = {0, 0, 0, 0};
-    glGetIntegerv(GL_VIEWPORT, viewport);
-    EXPECT_EQ(viewport[2], static_cast<GLint>(num_pixel));
-    EXPECT_EQ(viewport[3], static_cast<GLint>(num_pixel));
-
     const auto seen = std::count_if(visibility.begin(), visibility.end(), [](float v) { return v > 0.5f; });
     EXPECT_EQ(static_cast<std::size_t>(seen), visibility.size());
 }

@@ -7,8 +7,12 @@ add_library(
     hybrid_aero_load_calculator.h
     pixel_force_torque_calculator.cpp
     pixel_force_torque_calculator.h
-    pixel_load_integrator.cpp
-    pixel_load_integrator.h
+    detail/pixel_load_integrator.cpp
+    detail/pixel_load_integrator.h
+    gsi_parameter_block.cpp
+    gsi_parameter_block.h
+    pixel_shader_sources.cpp
+    pixel_shader_sources.h
     Igsi_model.h
     Ishading_pipeline.h
     leeward_classification.h
@@ -21,10 +25,11 @@ target_include_directories(
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
         $<INSTALL_INTERFACE:include>
 )
-target_link_libraries(loads PUBLIC glm::glm spdlog::spdlog core)
-# PRIVATE: no public loads header exposes an OpenGL type, so users of IGSIModel
-# (the GSI models among them) do not compile against the GL wrappers.
-target_link_libraries(loads PRIVATE Vat::gl)
+# detail/ holds the GPU implementation helpers; its headers are private to this target.
+target_include_directories(loads PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/detail)
+target_link_libraries(loads PUBLIC glm::glm spdlog::spdlog core Vat::gpu)
+# PRIVATE: device creation stays out of the public headers.
+target_link_libraries(loads PRIVATE Vat::gpu_runtime)
 
 add_subdirectory(shaders)
 

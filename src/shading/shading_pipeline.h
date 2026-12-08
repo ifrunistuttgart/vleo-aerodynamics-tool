@@ -7,27 +7,31 @@
 #include "Igeometry_shading_data.h"
 #include "Ishading_algorithm.h"
 #include "shading_algorithm_factory.h"
-#include "glfw_opengl_context.h"
 #include "pixel_sizing.h"
+
+namespace vat::gpu {
+class IDevice;
+}
 
 namespace vat::shading {
 
 /**
- * @brief GPU shading pipeline: owns a hidden OpenGL context and delegates the visibility
- * computation to an IShadingAlgorithm (Binary or CoP).
+ * @brief GPU shading pipeline: owns a GPU device (of the default backend) and delegates the
+ * visibility computation to an IShadingAlgorithm (Binary or CoP).
  *
  * The untransformed vertices and triangle IDs are uploaded once, in the constructor. Every
  * shade() call then reads the current model matrices and bounding sphere radius, so turning
- * meshes is supported but changing the vertex data afterwards is not. shade() makes the
- * pipeline's context current and restores the previously current one afterwards; the
- * constructor leaves the pipeline's context current.
+ * meshes is supported but changing the vertex data afterwards is not. The device is private to
+ * the pipeline. One pipeline must not be used from several threads at once, and whether
+ * pipelines may live on different threads depends on the backend (OpenGL: main thread only).
  *
  * The geometry is held by reference: the caller owns it and must keep it alive for as long as
  * the pipeline is used.
  */
 class ShadingPipeline : public IShadingPipeline {
 private:
-    std::unique_ptr<gl::GlfwOpenGLContext> m_context;
+    // Declared before the algorithm, so the device is destroyed last.
+    std::unique_ptr<gpu::IDevice> m_device;
     std::unique_ptr<IShadingAlgorithm> m_algorithm;
     IGeometryShadingData& m_geometry;
     unsigned int m_num_pixel;
@@ -42,7 +46,7 @@ private:
 
 public:
     /**
-     * @brief Creates the context and the shading algorithm and uploads the geometry.
+     * @brief Creates the device and the shading algorithm and uploads the geometry.
      *
      * @param geometry Geometry to shade; referenced, must outlive the pipeline.
      * @param algorithm_type Shading algorithm to use.
@@ -58,7 +62,7 @@ public:
      *         num_msaa_samples is 0 or > 1 for an algorithm other than Binary.
      * @throws std::runtime_error if the shading algorithm cannot set up its GPU resources
      *         (for example the geometry has too many triangles, or the render target does
-     *         not fit in GPU memory), or if the OpenGL context cannot be created.
+     *         not fit in GPU memory), or if the GPU device cannot be created.
      */
     ShadingPipeline(IGeometryShadingData& geometry, ShadingAlgorithmType algorithm_type,
                     std::optional<unsigned int> num_pixel = std::nullopt, unsigned int num_msaa_samples = 1);

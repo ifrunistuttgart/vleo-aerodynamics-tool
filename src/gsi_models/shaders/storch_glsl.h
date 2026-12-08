@@ -5,11 +5,6 @@ namespace vat::gsi_models::storch_glsl {
 // Storch's cp and ctau both carry a factor cos_d, divided out here, so the force per
 // projected area stays finite at grazing incidence and needs no clamp.
 inline constexpr const char* force_per_projected_area = R"GLSL(
-uniform float u_gsi_density;
-uniform float u_gsi_V_w;
-uniform float u_gsi_sigma_n;
-uniform float u_gsi_sigma_t;
-
 vec3 gsi_force_per_projected_area(vec3 n, vec3 v, float Tw)
 {
     float speed = length(v);

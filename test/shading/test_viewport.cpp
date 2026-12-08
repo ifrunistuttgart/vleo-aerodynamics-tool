@@ -5,10 +5,10 @@
 #include <string>
 #include <vector>
 #include <glm/glm.hpp>
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
+#include <memory>
 
 #include "shading_algorithm_factory.h"
+#include "device_factory.h"
 
 using namespace vat::shading;
 
@@ -49,33 +49,39 @@ struct ViewportCase {
     const char* name;
 };
 
-class ShadingViewportTest : public ::testing::TestWithParam<ViewportCase> {
+class ShadingAlgorithmFactoryTest : public ::testing::Test {
 protected:
-    GLFWwindow* m_window = nullptr;
+    std::unique_ptr<vat::gpu::IDevice> m_device;
 
     void SetUp() override {
-        ASSERT_TRUE(glfwInit());
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-        m_window = glfwCreateWindow(64, 64, "viewport test", nullptr, nullptr);
-        ASSERT_NE(m_window, nullptr);
-        glfwMakeContextCurrent(m_window);
-        ASSERT_EQ(glewInit(), GLEW_OK);
+        try {
+            m_device = vat::gpu::create_device();
+        } catch (const std::exception& e) {
+            FAIL() << "Cannot create GPU device: " << e.what();
+        }
     }
 
-    void TearDown() override {
-        if (m_window != nullptr) {
-            glfwDestroyWindow(m_window);
+    void TearDown() override { m_device.reset(); }
+};
+
+class ShadingViewportTest : public ::testing::TestWithParam<ViewportCase> {
+protected:
+    std::unique_ptr<vat::gpu::IDevice> m_device;
+
+    void SetUp() override {
+        try {
+            m_device = vat::gpu::create_device();
+        } catch (const std::exception& e) {
+            FAIL() << "Cannot create GPU device: " << e.what();
         }
-        glfwTerminate();
     }
+
+    void TearDown() override { m_device.reset(); }
 };
 
 TEST_P(ShadingViewportTest, RendersAtNumPixelNotWindowSize) {
     const SmallTriangles triangles = make_small_triangles(20);
-    auto shader = create_shading_algorithm(GetParam().type, 800, GetParam().num_msaa_samples);
+    auto shader = create_shading_algorithm(*m_device, GetParam().type, 800, GetParam().num_msaa_samples);
     ASSERT_EQ(shader->set_vertices(triangles.vertices, triangles.ids), 0);
 
     const std::vector<unsigned int> num_triangles_per_mesh{triangles.count};
@@ -95,10 +101,10 @@ INSTANTIATE_TEST_SUITE_P(Algorithms, ShadingViewportTest,
                                            ViewportCase{ShadingAlgorithmType::Binary, 8, "BinaryMsaa8"}),
                          [](const auto& info) { return std::string(info.param.name); });
 
-// num_msaa_samples is validated before any GL object is created, so no context is needed.
-TEST(ShadingAlgorithmFactoryTest, RejectsInvalidSampleCounts) {
-    EXPECT_THROW(create_shading_algorithm(ShadingAlgorithmType::CoP, 800, 8), std::invalid_argument);
-    EXPECT_THROW(create_shading_algorithm(ShadingAlgorithmType::Binary, 800, 0), std::invalid_argument);
-    EXPECT_NO_THROW(create_shading_algorithm(ShadingAlgorithmType::CoP, 800, 1));
-    EXPECT_NO_THROW(create_shading_algorithm(ShadingAlgorithmType::Binary, 800, 8));
+// num_msaa_samples is validated before any GPU resource is created.
+TEST_F(ShadingAlgorithmFactoryTest, RejectsInvalidSampleCounts) {
+    EXPECT_THROW(create_shading_algorithm(*m_device, ShadingAlgorithmType::CoP, 800, 8), std::invalid_argument);
+    EXPECT_THROW(create_shading_algorithm(*m_device, ShadingAlgorithmType::Binary, 800, 0), std::invalid_argument);
+    EXPECT_NO_THROW(create_shading_algorithm(*m_device, ShadingAlgorithmType::CoP, 800, 1));
+    EXPECT_NO_THROW(create_shading_algorithm(*m_device, ShadingAlgorithmType::Binary, 800, 8));
 }
