@@ -188,6 +188,62 @@ TEST_P(DeviceTest, BufferRangeChecks) {
     EXPECT_THROW(device->read_back(*buffer, big), std::out_of_range);
 }
 
+TEST_P(DeviceTest, PushConstantBindingIsReserved) {
+    static_assert(k_push_constant_binding == 15);
+    auto buffer = device->create_buffer({16, BufferUsage::Storage});
+    auto pipeline = device->create_pipeline(ComputePipelineDesc{k_compute_glsl, 4});
+    auto commands = device->begin();
+    Bindings bindings;
+    bindings.storage_buffers = {{k_push_constant_binding, buffer.get()}};
+    EXPECT_THROW(commands->bind(bindings), std::invalid_argument);
+    EXPECT_THROW(commands->dispatch(*pipeline, bindings, {}, 1), std::invalid_argument);
+    bindings = {};
+    bindings.uniform_buffers = {{k_push_constant_binding, buffer.get()}};
+    EXPECT_THROW(commands->bind(bindings), std::invalid_argument);
+    auto texture = color_target(1, 1);
+    bindings = {};
+    bindings.sampled_textures = {{k_push_constant_binding, texture.get()}};
+    EXPECT_THROW(commands->bind(bindings), std::invalid_argument);
+    device->submit_and_wait(*commands);
+}
+
+TEST_P(DeviceTest, UploadAndReadBackAreRejectedWhileACommandListIsOpen) {
+    auto buffer = device->create_buffer({16, BufferUsage::Storage, true});
+    auto texture = color_target(1, 1);
+    std::array<std::byte, 16> bytes{};
+    {
+        auto commands = device->begin();
+        EXPECT_THROW(buffer->upload(bytes), std::logic_error);
+        EXPECT_THROW(device->read_back(*buffer, bytes), std::logic_error);
+        EXPECT_THROW(device->read_back(*texture), std::logic_error);
+        device->submit_and_wait(*commands);
+        // Submitted: allowed again even though the list object is still alive.
+        EXPECT_NO_THROW(buffer->upload(bytes));
+        EXPECT_NO_THROW(device->read_back(*buffer, bytes));
+        EXPECT_NO_THROW(device->read_back(*texture));
+    }
+}
+
+TEST_P(DeviceTest, DestroyingAnUnsubmittedCommandListClosesIt) {
+    auto buffer = device->create_buffer({16, BufferUsage::Storage, true});
+    std::array<std::byte, 16> bytes{};
+    {
+        auto first = device->begin();
+        auto second = device->begin();
+        second.reset();
+        EXPECT_THROW(buffer->upload(bytes), std::logic_error); // first is still open
+    }
+    EXPECT_NO_THROW(buffer->upload(bytes));
+    EXPECT_NO_THROW(device->read_back(*buffer, bytes));
+}
+
+TEST_P(DeviceTest, SamplePositionsAreStableAcrossCalls) {
+    if (device->limits().max_color_samples < 4) {
+        GTEST_SKIP() << "4x MSAA not supported";
+    }
+    EXPECT_EQ(device->sample_positions(4), device->sample_positions(4));
+}
+
 TEST_P(DeviceTest, ClearBufferSetsEveryWord) {
     std::vector<uint32_t> data(32, 1u);
     auto buffer = device->create_buffer({data.size() * 4, BufferUsage::Storage, true}, bytes_of(data));
@@ -282,7 +338,8 @@ TEST_P(DeviceTest, DepthLessRejectsEqualDepthAndLessEqualAccepts) {
     quad.positions.insert(quad.positions.end(), again.positions.begin(), again.positions.end());
     quad.ids.insert(quad.ids.end(), again.ids.begin(), again.ids.end());
 
-    for (const auto& [compare, expected_id] : {std::pair{CompareOp::Less, 1.0f}, std::pair{CompareOp::LessEqual, 2.0f}}) {
+    for (const auto& [compare, expected_id] :
+         {std::pair{CompareOp::Less, 1.0f}, std::pair{CompareOp::LessEqual, 2.0f}}) {
         auto pipeline = device->create_pipeline(triangle_pipeline(compare));
         auto color = color_target(size, size);
         auto depth = depth_target(size, size);
@@ -525,6 +582,11 @@ TEST_F(BackendSelectionTest, UnavailableBackendThrowsRuntimeError) {
             }
         }
     }
+}
+
+TEST_F(BackendSelectionTest, ToStringNamesBothBackends) {
+    EXPECT_EQ(to_string(Backend::OpenGL), "opengl");
+    EXPECT_EQ(to_string(Backend::Vulkan), "vulkan");
 }
 
 TEST_F(BackendSelectionTest, CreateDeviceUsesTheDefaultBackend) {

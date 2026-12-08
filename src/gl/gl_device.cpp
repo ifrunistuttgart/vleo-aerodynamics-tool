@@ -23,7 +23,7 @@ namespace vat::gl {
 
 namespace {
 
-constexpr unsigned int k_push_binding = 15; // matches VAT_PUSH in the GL preamble
+static_assert(gpu::k_push_constant_binding == 15, "VAT_PUSH in the GL preamble uses binding 15");
 constexpr size_t k_max_push_bytes = 128;
 
 template <class T, class I> T& checked_cast(I& object, const char* what) {
@@ -98,6 +98,17 @@ struct GlDevice::State {
     GlfwOpenGLContext context{64, 64, "GL device", false};
     GLuint push_buffer = 0;
     std::map<FboKey, GLuint> fbo_cache;
+    int open_lists = 0; // command lists begun and neither submitted nor destroyed
+    std::map<uint32_t, std::vector<glm::vec2>> sample_position_cache;
+
+    /** @brief Throws std::logic_error if a command list is open; `what` names the operation. */
+    void require_no_open_list(const char* what) const {
+        if (open_lists > 0) {
+            throw std::logic_error(std::string(what) +
+                                   ": not allowed while a command list is open (between begin() and "
+                                   "submit_and_wait())");
+        }
+    }
 
     State() {
         GLCall(glGenBuffers(1, &push_buffer));
@@ -178,6 +189,7 @@ public:
         if (offset > m_size || data.size() > m_size - offset) {
             throw std::out_of_range("GlBuffer::upload: range does not fit in the buffer");
         }
+        m_state.require_no_open_list("GlBuffer::upload");
         if (data.empty()) {
             return;
         }
@@ -248,8 +260,8 @@ public:
                                               rgba ? GL_RGBA32F : GL_R32F, rgba ? GL_RGBA : GL_RED, GL_FLOAT,
                                               static_cast<int>(desc.samples));
         if (!m_color->is_valid()) {
-            throw gpu::OutOfMemory("GlDevice::create_texture: could not allocate " + std::to_string(desc.width) +
-                                   "x" + std::to_string(desc.height) + " with " + std::to_string(desc.samples) +
+            throw gpu::OutOfMemory("GlDevice::create_texture: could not allocate " + std::to_string(desc.width) + "x" +
+                                   std::to_string(desc.height) + " with " + std::to_string(desc.samples) +
                                    " sample(s)");
         }
     }
@@ -342,7 +354,26 @@ private:
     GLuint m_program = 0;
 };
 
+void check_no_push_binding(uint32_t binding) {
+    if (binding == gpu::k_push_constant_binding) {
+        throw std::invalid_argument("GlDevice: binding " + std::to_string(gpu::k_push_constant_binding) +
+                                    " is reserved for the push-constant block");
+    }
+}
+
 void bind_resources(const gpu::Bindings& bindings) {
+    for (const auto& entry : bindings.uniform_buffers) {
+        check_no_push_binding(entry.first);
+    }
+    for (const auto& entry : bindings.storage_buffers) {
+        check_no_push_binding(entry.first);
+    }
+    for (const auto& entry : bindings.sampled_textures) {
+        check_no_push_binding(entry.first);
+    }
+    for (const auto& entry : bindings.storage_images) {
+        check_no_push_binding(entry.first);
+    }
     for (const auto& [binding, buffer] : bindings.uniform_buffers) {
         GLCall(glBindBufferBase(GL_UNIFORM_BUFFER, binding, checked_cast<GlBuffer>(*buffer, "buffer").id()));
     }
@@ -373,12 +404,22 @@ void upload_push(State& state, std::span<const std::byte> bytes) {
     if (!bytes.empty()) {
         GLCall(glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(bytes.size()), bytes.data()));
     }
-    GLCall(glBindBufferBase(GL_UNIFORM_BUFFER, k_push_binding, state.push_buffer));
+    GLCall(glBindBufferBase(GL_UNIFORM_BUFFER, gpu::k_push_constant_binding, state.push_buffer));
 }
 
 class GlCommandList final : public gpu::ICommandList {
 public:
-    explicit GlCommandList(State& state) : m_state(state) {}
+    explicit GlCommandList(State& state) : m_state(state) { ++m_state.open_lists; }
+
+    ~GlCommandList() override { close(); }
+
+    /** @brief Marks the list as submitted; harmless if already closed. */
+    void close() {
+        if (m_open) {
+            m_open = false;
+            --m_state.open_lists;
+        }
+    }
 
     void begin_render_pass(const gpu::RenderPassDesc& pass) override {
         if (m_in_pass) {
@@ -412,9 +453,9 @@ public:
                     "and sample count");
             }
         }
-        if (depth != nullptr && (depth->depth_renderbuffer() == 0 || depth->desc().width != reference.width ||
-                                 depth->desc().height != reference.height ||
-                                 depth->desc().samples != reference.samples)) {
+        if (depth != nullptr &&
+            (depth->depth_renderbuffer() == 0 || depth->desc().width != reference.width ||
+             depth->desc().height != reference.height || depth->desc().samples != reference.samples)) {
             throw std::invalid_argument(
                 "GlCommandList::begin_render_pass: the depth target must match the colour targets");
         }
@@ -463,7 +504,7 @@ public:
         GLCall(glDepthFunc(to_gl_depth_func(desc.depth_compare)));
         GLCall(glDepthMask(desc.depth_write ? GL_TRUE : GL_FALSE));
         GLCall(glEnable(GL_MULTISAMPLE)); // no effect on a single-sample framebuffer
-        GLCall(glBindBufferBase(GL_UNIFORM_BUFFER, k_push_binding, m_state.push_buffer));
+        GLCall(glBindBufferBase(GL_UNIFORM_BUFFER, gpu::k_push_constant_binding, m_state.push_buffer));
         m_pipeline = &gl_pipeline;
     }
 
@@ -630,6 +671,7 @@ private:
     }
 
     State& m_state;
+    bool m_open = true;
     bool m_in_pass = false;
     std::vector<GlTexture*> m_colors;
     std::vector<GlTexture*> m_resolves;
@@ -675,6 +717,9 @@ std::vector<glm::vec2> GlDevice::sample_positions(uint32_t samples) const {
     if (samples == 1) {
         return {glm::vec2(0.0f)};
     }
+    if (auto cached = m_state->sample_position_cache.find(samples); cached != m_state->sample_position_cache.end()) {
+        return cached->second;
+    }
     ScopedCurrentContext scope(m_state->context);
     // The positions belong to the sample count of the framebuffer, so query a minimal one.
     Texture2D texture(1, 1, GL_RGBA32F, GL_RGBA, GL_FLOAT, static_cast<int>(samples));
@@ -686,8 +731,8 @@ std::vector<glm::vec2> GlDevice::sample_positions(uint32_t samples) const {
     GLuint fbo = 0;
     GLCall(glGenFramebuffers(1, &fbo));
     GLCall(glBindFramebuffer(GL_FRAMEBUFFER, fbo));
-    GLCall(glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture.get_target(),
-                                  texture.get_texture_id(), 0));
+    GLCall(glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture.get_target(), texture.get_texture_id(),
+                                  0));
     std::vector<glm::vec2> offsets(samples);
     const bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     if (complete) {
@@ -702,6 +747,7 @@ std::vector<glm::vec2> GlDevice::sample_positions(uint32_t samples) const {
     if (!complete) {
         throw gpu::OutOfMemory("GlDevice::sample_positions: " + std::to_string(samples) + " samples are not supported");
     }
+    m_state->sample_position_cache.emplace(samples, offsets);
     return offsets;
 }
 
@@ -723,10 +769,13 @@ std::unique_ptr<gpu::IComputePipeline> GlDevice::create_pipeline(const gpu::Comp
 
 std::unique_ptr<gpu::ICommandList> GlDevice::begin() { return std::make_unique<GlCommandList>(*m_state); }
 
-void GlDevice::submit_and_wait(gpu::ICommandList&) {}
+void GlDevice::submit_and_wait(gpu::ICommandList& commands) {
+    checked_cast<GlCommandList>(commands, "command list").close();
+}
 
 void GlDevice::read_back(const gpu::IBuffer& buffer, std::span<std::byte> out) {
     const GlBuffer& gl_buffer = checked_cast<const GlBuffer>(buffer, "buffer");
+    m_state->require_no_open_list("GlDevice::read_back");
     if (out.size() > gl_buffer.size()) {
         throw std::out_of_range("GlDevice::read_back: more bytes requested than the buffer holds");
     }
@@ -742,6 +791,7 @@ void GlDevice::read_back(const gpu::IBuffer& buffer, std::span<std::byte> out) {
 
 std::vector<float> GlDevice::read_back(const gpu::ITexture& texture) {
     const GlTexture& gl_texture = checked_cast<const GlTexture>(texture, "texture");
+    m_state->require_no_open_list("GlDevice::read_back");
     if (gl_texture.color() == nullptr) {
         throw std::logic_error("GlDevice::read_back: a depth target cannot be read back");
     }

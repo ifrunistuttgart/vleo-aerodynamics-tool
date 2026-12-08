@@ -2,7 +2,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "device.h"
 
@@ -39,12 +38,5 @@ std::optional<Backend> parse_backend(std::string_view name);
 
 /** @brief Lower-case name of a backend. */
 std::string to_string(Backend backend);
-
-/**
- * @brief Backends compiled in (CMake options VAT_ENABLE_OPENGL and VAT_ENABLE_VULKAN).
- *
- * Defined in the gpu_runtime target, which knows what was built.
- */
-std::vector<Backend> available_backends();
 
 } // namespace vat::gpu

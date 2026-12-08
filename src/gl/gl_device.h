@@ -18,6 +18,9 @@ namespace vat::gl {
  *
  * Resources, pipelines and command lists must not outlive the device: they release their GL
  * objects in the device's context. Not thread safe.
+ *
+ * Although commands run immediately, the ordering contract of gpu::ICommandList is enforced:
+ * IBuffer::upload and read_back throw std::logic_error while a command list is open.
  */
 class GlDevice final : public gpu::IDevice {
 public:
@@ -50,7 +53,7 @@ public:
     /** @brief Prepends the GL preamble to the body; compile and link errors become gpu::ShaderError. */
     std::unique_ptr<gpu::IComputePipeline> create_pipeline(const gpu::ComputePipelineDesc& desc) override;
     std::unique_ptr<gpu::ICommandList> begin() override;
-    /** @brief No-op: commands already ran. */
+    /** @brief Closes the list; commands already ran. */
     void submit_and_wait(gpu::ICommandList& commands) override;
     void read_back(const gpu::IBuffer& buffer, std::span<std::byte> out) override;
     std::vector<float> read_back(const gpu::ITexture& texture) override;

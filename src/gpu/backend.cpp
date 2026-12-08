@@ -32,7 +32,15 @@ std::optional<Backend> parse_backend(std::string_view name) {
     return std::nullopt;
 }
 
-std::string to_string(Backend backend) { return backend == Backend::OpenGL ? "opengl" : "vulkan"; }
+std::string to_string(Backend backend) {
+    switch (backend) {
+    case Backend::OpenGL:
+        return "opengl";
+    case Backend::Vulkan:
+        return "vulkan";
+    }
+    throw std::invalid_argument("to_string: invalid Backend value");
+}
 
 Backend default_backend() {
     const int set = g_default_backend.load();

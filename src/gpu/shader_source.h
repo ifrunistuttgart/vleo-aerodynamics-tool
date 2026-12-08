@@ -13,7 +13,7 @@ namespace vat::gpu {
  * Every placeholder must be given a value with set() before glsl() returns the code, so a
  * forgotten one is an error here and not a confusing compiler message later.
  *
- *     ShaderSource source(R"GLSL(#version 430 core
+ *     ShaderSource source(R"GLSL(
  *     #define VAT_MSAA_SAMPLES ${num_msaa_samples}
  *     ${gsi_model}
  *     void main() { ... }
@@ -25,7 +25,7 @@ class ShaderSource {
 public:
     /**
      * @brief Parses the template and records its placeholders.
-     * @param glsl The complete shader template, #version line included.
+     * @param glsl The shader template without a `#version` line; the backend adds the preamble.
      * @throws std::invalid_argument if the template contains a malformed placeholder.
      */
     explicit ShaderSource(std::string glsl);
