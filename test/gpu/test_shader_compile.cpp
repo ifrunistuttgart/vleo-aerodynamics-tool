@@ -58,7 +58,7 @@ std::vector<glm::vec2> sample_offsets_for(unsigned int samples) {
     case 4:
         return {{-2.f / 16, -6.f / 16}, {6.f / 16, -2.f / 16}, {-6.f / 16, 2.f / 16}, {2.f / 16, 6.f / 16}};
     case 8:
-        return {{1.f / 16, -3.f / 16}, {-1.f / 16, 3.f / 16}, {5.f / 16, 1.f / 16}, {-3.f / 16, -5.f / 16},
+        return {{1.f / 16, -3.f / 16}, {-1.f / 16, 3.f / 16},  {5.f / 16, 1.f / 16}, {-3.f / 16, -5.f / 16},
                 {-5.f / 16, 5.f / 16}, {-7.f / 16, -1.f / 16}, {3.f / 16, 7.f / 16}, {7.f / 16, -7.f / 16}};
     default:
         return {};
@@ -96,7 +96,8 @@ std::vector<ShaderCase> all_shaders() {
 
     for (const bool write_pressure : {false, true}) {
         const std::string pressure = write_pressure ? "Pressure" : "NoPressure";
-        cases.push_back({"PixelIntegrationCS_" + pressure, shaderc_compute_shader, pixel::integration_body(write_pressure)});
+        cases.push_back(
+            {"PixelIntegrationCS_" + pressure, shaderc_compute_shader, pixel::integration_body(write_pressure)});
         for (const ModelEntry& entry : all_models()) {
             const vat::loads::GsiParameterBlock block(entry.model->glsl_uniforms(vat::AeroConditions{}));
             const std::string model_source = block.declaration() + entry.model->glsl_force_per_projected_area();

@@ -54,11 +54,14 @@ std::string integration_body(bool write_pressure) {
 std::string g_buffer_vertex_source_gl() { return gl::with_glsl_preamble(g_buffer_vertex_body()); }
 
 std::string g_buffer_fragment_source_gl(unsigned int num_msaa_samples, bool write_pressure,
-                                        const std::string& sample_offsets, const std::string& gsi_parameters_and_model) {
+                                        const std::string& sample_offsets,
+                                        const std::string& gsi_parameters_and_model) {
     return gl::with_glsl_preamble(
         g_buffer_fragment_body(num_msaa_samples, write_pressure, sample_offsets, gsi_parameters_and_model));
 }
 
-std::string integration_source_gl(bool write_pressure) { return gl::with_glsl_preamble(integration_body(write_pressure)); }
+std::string integration_source_gl(bool write_pressure) {
+    return gl::with_glsl_preamble(integration_body(write_pressure));
+}
 
 } // namespace vat::loads::pixel_shader_sources
