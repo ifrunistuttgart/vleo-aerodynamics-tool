@@ -17,6 +17,7 @@ target_link_libraries(
         Vat::projected_area
         Vat::core
         Vat::gl
+        Vat::loads
 )
 
 include(GoogleTest)

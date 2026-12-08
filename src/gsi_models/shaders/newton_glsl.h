@@ -6,8 +6,6 @@ namespace vat::gsi_models::newton_glsl {
 // normal force per wetted area, -q*cp*n. Per projected area (divided by cos_d) that is
 // -2*q*cos_d*n, which stays finite at grazing incidence and needs no clamp.
 inline constexpr const char* force_per_projected_area = R"GLSL(
-uniform float u_gsi_density;
-
 vec3 gsi_force_per_projected_area(vec3 n, vec3 v, float Tw)
 {
     float speed = length(v);

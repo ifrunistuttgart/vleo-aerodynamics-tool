@@ -9,6 +9,8 @@ add_library(
     pixel_force_torque_calculator.h
     detail/pixel_load_integrator.cpp
     detail/pixel_load_integrator.h
+    gsi_parameter_block.cpp
+    gsi_parameter_block.h
     Igsi_model.h
     Ishading_pipeline.h
     leeward_classification.h

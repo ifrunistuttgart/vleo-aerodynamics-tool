@@ -6,10 +6,6 @@ namespace vat::gsi_models::cook_glsl {
 // projected area stays finite at grazing incidence and needs no clamp:
 //   cd / cos_d = 2 * (1 + 2/3 * cos_d * T),  cl / cos_d = 4/3 * sin_d * T.
 inline constexpr const char* force_per_projected_area = R"GLSL(
-uniform float u_gsi_density;
-uniform float u_gsi_T_inf;
-uniform float u_gsi_alpha_e;
-
 vec3 gsi_force_per_projected_area(vec3 n, vec3 v, float Tw)
 {
     float speed = length(v);

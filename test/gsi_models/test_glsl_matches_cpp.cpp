@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
@@ -14,6 +15,9 @@
 #include "compute_shader.h"
 #include "gl_helpers.h"
 #include "glfw_opengl_context.h"
+#include "glsl_preamble.h"
+#include "gsi_parameter_block.h"
+#include "uniform_buffer.h"
 #include "memory_barrier.h"
 #include "shader_storage_buffer.h"
 #include "cook.h"
@@ -49,9 +53,10 @@ struct Sample {
     glm::vec4 v_rel;                // xyz: relative velocity [m/s]
 };
 
-const char* HARNESS_HEADER = R"GLSL(#version 430
+// Binding 3 for the harness's own block; GsiParameters is at 2, as in the calculator.
+const char* HARNESS_HEADER = R"GLSL(
 layout(local_size_x = 64) in;
-uniform float u_min_cos_delta;
+layout(std140, binding = 3) uniform Harness { float u_min_cos_delta; };
 
 struct Sample { vec4 normal_and_wall_temp; vec4 v_rel; };
 layout(std430, binding = 0) readonly buffer Inputs { Sample samples[]; };
@@ -98,7 +103,9 @@ std::vector<Sample> make_samples(std::mt19937& rng) {
 
 std::vector<glm::vec4> run_glsl(const IGSIModel& model, const AeroConditions& aero,
                                 const std::vector<Sample>& samples) {
-    gl::ComputeShader shader(std::string(HARNESS_HEADER) + model.glsl_force_per_projected_area() + HARNESS_MAIN);
+    const loads::GsiParameterBlock block(model.glsl_uniforms(aero));
+    gl::ComputeShader shader(gl::with_glsl_preamble(std::string(HARNESS_HEADER) + block.declaration() +
+                                                    model.glsl_force_per_projected_area() + HARNESS_MAIN));
 
     const gl::ShaderStorageBuffer input(std::as_bytes(std::span<const Sample>(samples)), gl::BufferUsage::StaticDraw);
     const gl::ShaderStorageBuffer output(samples.size() * sizeof(glm::vec4), gl::BufferUsage::DynamicRead);
@@ -106,17 +113,13 @@ std::vector<glm::vec4> run_glsl(const IGSIModel& model, const AeroConditions& ae
     output.bind_base(1);
 
     shader.bind();
-    shader.set_uniform_1f("u_min_cos_delta", MIN_COS_DELTA);
-    for (const GlslUniform& uniform : model.glsl_uniforms(aero)) {
-        std::visit(
-            [&](auto value) {
-                if constexpr (std::is_same_v<decltype(value), int>) {
-                    shader.set_uniform_1i(uniform.name, value);
-                } else {
-                    shader.set_uniform_1f(uniform.name, value);
-                }
-            },
-            uniform.value);
+    const gl::UniformBuffer harness_block(16);
+    harness_block.upload_value(MIN_COS_DELTA);
+    harness_block.bind_base(3);
+    std::optional<gl::UniformBuffer> gsi_buffer;
+    if (!block.empty()) {
+        gsi_buffer.emplace(std::span<const std::byte>(block.pack(model.glsl_uniforms(aero))));
+        gsi_buffer->bind_base(loads::GsiParameterBlock::binding);
     }
     shader.dispatch(static_cast<unsigned int>((samples.size() + 63) / 64));
     gl::memory_barrier(gl::Barrier::BufferUpdate);

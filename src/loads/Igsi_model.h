@@ -9,12 +9,15 @@
 namespace vat {
 
 /**
- * @brief A named uniform that a GSI model's GLSL code reads, with the value to upload.
+ * @brief A named parameter that a GSI model's GLSL code reads, with its current value.
+ *
+ * The host declares one member of the `GsiParameters` uniform block per entry; the GLSL source
+ * itself declares nothing.
  */
 struct GlslUniform {
-    /** @brief Uniform name as declared in the GLSL source (prefixed u_gsi_). */
+    /** @brief Block member name, as used in the GLSL source (prefixed u_gsi_). */
     std::string name;
-    /** @brief Value to upload. */
+    /** @brief Value to upload; its type (float or int) is the GLSL member type. */
     std::variant<float, int> value;
 };
 
@@ -79,23 +82,29 @@ public:
      *
      * with the same conventions as force_per_area(), but per unit area projected
      * normal to the flow: force_per_area() / cos(delta), cos(delta) = dot(n, v) / |v|.
-     * It is only called for dot(n, v) > 0. The host shader declares
-     * `uniform float u_min_cos_delta;` before this source, for models whose projected
-     * force diverges at grazing incidence. The source declares every uniform it reads
-     * itself (prefixed u_gsi_) and must not contain a #version line.
+     * It is only called for dot(n, v) > 0. The source must not contain a #version line and must
+     * not declare any uniform. The host provides, before this source,
+     *  - `u_min_cos_delta` (float), for models whose projected force diverges at grazing
+     *    incidence, and
+     *  - the `GsiParameters` uniform block with one member per glsl_uniforms() entry, in that
+     *    order, with the same names (prefixed u_gsi_) and types (float or int). The source uses
+     *    these members by their bare names.
      *
      * @return The GLSL source, or an empty string if the model has no GPU implementation.
      */
     [[nodiscard]] virtual std::string glsl_force_per_projected_area() const { return {}; }
 
     /**
-     * @brief Values for the uniforms that glsl_force_per_projected_area() declares.
+     * @brief Values for the `GsiParameters` block members that glsl_force_per_projected_area() reads.
      *
-     * Called before every evaluation, so parameter changes and new atmospheric
-     * conditions take effect immediately.
+     * Called once at construction of the host with a default AeroConditions to fix the member
+     * list, and before every evaluation for the values, so parameter changes and new atmospheric
+     * conditions take effect immediately. Every call must return the same names and types in the
+     * same order; the host throws std::logic_error otherwise. Return an empty list if the source
+     * reads no parameters.
      *
      * @param aero Atmospheric conditions (density, temperature, particle mass).
-     * @return One entry per uniform.
+     * @return One entry per block member.
      */
     [[nodiscard]] virtual std::vector<GlslUniform> glsl_uniforms(const AeroConditions& aero) const { return {}; }
 

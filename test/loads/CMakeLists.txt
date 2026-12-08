@@ -40,6 +40,14 @@ target_link_libraries(
         geometry
 )
 
+# Pure C++: the generated GsiParameters block, no OpenGL context needed.
+add_executable(gsi_parameter_block_test test_gsi_parameter_block.cpp)
+target_link_libraries(
+    gsi_parameter_block_test
+    PRIVATE GTest::gtest_main loads core gsi_models projected_area
+)
+
 include(GoogleTest)
+gtest_discover_tests(gsi_parameter_block_test)
 gtest_discover_tests(calculator_test)
 gtest_discover_tests(pixel_calculator_test)

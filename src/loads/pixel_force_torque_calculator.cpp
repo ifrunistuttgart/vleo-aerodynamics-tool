@@ -22,6 +22,7 @@
 #include "gl_helpers.h"
 #include "glfw_opengl_context.h"
 #include "glsl_preamble.h"
+#include "gsi_parameter_block.h"
 #include "memory_barrier.h"
 #include "scoped_context.h"
 #include "shader.h"
@@ -52,8 +53,10 @@ struct PixelForceTorqueCalculator::GpuState {
     std::vector<std::shared_ptr<Texture2D>> resolved_textures;
     std::unique_ptr<FrameBuffer> resolved;
     std::unique_ptr<Shader> g_buffer_shader;
-    std::unique_ptr<UniformBuffer> frame_buffer; // the shader's `Frame` block, once per evaluation
-    std::unique_ptr<UniformBuffer> push_buffer;  // the shader's `PushConstants` block, once per mesh
+    std::unique_ptr<UniformBuffer> frame_buffer;  // the shader's `Frame` block, once per evaluation
+    std::unique_ptr<UniformBuffer> push_buffer;   // the shader's `PushConstants` block, once per mesh
+    std::unique_ptr<GsiParameterBlock> gsi_block; // layout of the model's `GsiParameters` block
+    std::unique_ptr<UniformBuffer> gsi_buffer;    // its buffer; null if the model has no parameters
     std::unique_ptr<VertexArray> vao;
     std::unique_ptr<PixelLoadIntegrator> integrator;
 
@@ -68,6 +71,7 @@ struct PixelForceTorqueCalculator::GpuState {
             texture.reset();
         }
         vao.reset();
+        gsi_buffer.reset();
         push_buffer.reset();
         frame_buffer.reset();
         g_buffer_shader.reset();
@@ -234,17 +238,22 @@ PixelForceTorqueCalculator::PixelForceTorqueCalculator(IGeometryShadingData& geo
         m_gpu->g_buffer->unbind();
         sample_offsets = sample_offsets_declaration(offsets);
     }
+    // The model's parameters live in a generated uniform block that precedes its source.
+    m_gpu->gsi_block = std::make_unique<GsiParameterBlock>(m_gsi_model.glsl_uniforms(AeroConditions{}));
     ShaderSource fragment(pixel_glsl::g_buffer_fragment_shader);
     fragment.set("num_msaa_samples", m_num_msaa_samples)
         .set("write_pressure", m_keep_pressure_image ? 1 : 0)
         .set("sample_offsets", sample_offsets)
-        .set("gsi_model", gsi_glsl);
+        .set("gsi_model", m_gpu->gsi_block->declaration() + gsi_glsl);
     m_gpu->g_buffer_shader =
         std::make_unique<Shader>(with_glsl_preamble(ShaderSource(pixel_glsl::g_buffer_vertex_shader).glsl()),
                                  with_glsl_preamble(fragment.glsl()));
     m_gpu->g_buffer_shader->unbind();
     m_gpu->frame_buffer = std::make_unique<UniformBuffer>(sizeof(FrameBlock));
     m_gpu->push_buffer = std::make_unique<UniformBuffer>(sizeof(PushConstants));
+    if (!m_gpu->gsi_block->empty()) {
+        m_gpu->gsi_buffer = std::make_unique<UniformBuffer>(m_gpu->gsi_block->size_bytes());
+    }
 
     m_gpu->integrator = std::make_unique<PixelLoadIntegrator>(num_pixel, m_keep_pressure_image);
 
@@ -336,16 +345,9 @@ int PixelForceTorqueCalculator::calc_aero_torque_force(const glm::vec3& v_rel__m
     m_gpu->frame_buffer->upload_value(frame);
     m_gpu->frame_buffer->bind_base(k_frame_binding);
     m_gpu->push_buffer->bind_base(k_push_binding);
-    for (const GlslUniform& uniform : m_gsi_model.glsl_uniforms(aero)) {
-        std::visit(
-            [&](auto value) {
-                if constexpr (std::is_same_v<decltype(value), int>) {
-                    shader.set_uniform_1i(uniform.name, value);
-                } else {
-                    shader.set_uniform_1f(uniform.name, value);
-                }
-            },
-            uniform.value);
+    if (m_gpu->gsi_buffer) {
+        m_gpu->gsi_buffer->upload(m_gpu->gsi_block->pack(m_gsi_model.glsl_uniforms(aero)));
+        m_gpu->gsi_buffer->bind_base(GsiParameterBlock::binding);
     }
     m_gpu->vao->bind();
     std::span<const glm::mat4> model_matrices = m_geometry.get_model_matrices();

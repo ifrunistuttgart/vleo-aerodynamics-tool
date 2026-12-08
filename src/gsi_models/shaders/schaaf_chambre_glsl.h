@@ -5,12 +5,6 @@ namespace vat::gsi_models::schaaf_chambre_glsl {
 // Same formula as SchaafChambre::force_per_area(), divided by cos(delta). The thermal
 // terms stay non-zero at grazing incidence, so the division is clamped.
 inline constexpr const char* force_per_projected_area = R"GLSL(
-uniform float u_gsi_density;
-uniform float u_gsi_T_inf;
-uniform float u_gsi_particle_mass;
-uniform float u_gsi_sigma_n;
-uniform float u_gsi_sigma_t;
-
 vec3 gsi_force_per_projected_area(vec3 n, vec3 v, float Tw)
 {
     float speed = length(v);

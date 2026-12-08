@@ -5,12 +5,6 @@ namespace vat::gsi_models::sentman_glsl {
 // Same formula as Sentman::force_per_area(), divided by cos(delta). The thermal part
 // of the momentum flux stays non-zero at grazing incidence, so the division is clamped.
 inline constexpr const char* force_per_projected_area = R"GLSL(
-uniform float u_gsi_density;
-uniform float u_gsi_T_inf;
-uniform float u_gsi_particle_mass;
-uniform float u_gsi_alpha_e;
-uniform int u_gsi_temperature_ratio_method;
-
 vec3 gsi_force_per_projected_area(vec3 n, vec3 v, float Tw)
 {
     float speed = length(v);
