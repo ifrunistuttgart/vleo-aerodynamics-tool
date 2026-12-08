@@ -180,7 +180,9 @@ std::string describe(const std::vector<float>& values) {
     return text;
 }
 
-std::string geometry_path(const char* relative) { return (std::filesystem::path(VAT_TEST_GEOMETRY_DIR) / relative).string(); }
+std::string geometry_path(const char* relative) {
+    return (std::filesystem::path(VAT_TEST_GEOMETRY_DIR) / relative).string();
+}
 
 /** @brief A named geometry with a fixed pixel count for the GPU paths. */
 struct Fixture {
@@ -202,13 +204,16 @@ std::vector<Fixture> make_fixtures() {
 
     // Single mesh with a hinge off the origin: the model matrix carries a translation.
     auto tetrahedron = std::make_unique<RotatableMeshGeometry>(geometry_path("geometries/tetraeder.obj"));
-    tetrahedron->turn_mesh_around_axis(0, 0.6f, std::array<float, 3>{0.1f, -0.2f, 0.05f}, std::array<float, 3>{0.3f, 0.5f, 0.8f});
+    tetrahedron->turn_mesh_around_axis(0, 0.6f, std::array<float, 3>{0.1f, -0.2f, 0.05f},
+                                       std::array<float, 3>{0.3f, 0.5f, 0.8f});
     fixtures.push_back({"rotated_tetrahedron", std::move(tetrahedron), 256});
 
     // Thirty single-face meshes; two of them articulated.
     auto grouped = std::make_unique<RotatableMeshGeometry>(geometry_path("geometry/geometries/grouped_box.obj"));
-    grouped->turn_mesh_around_axis(3, 0.7f, std::array<float, 3>{0.0f, 0.1f, 0.0f}, std::array<float, 3>{0.0f, 0.0f, 1.0f});
-    grouped->turn_mesh_around_axis(17, -0.4f, std::array<float, 3>{0.2f, 0.0f, -0.1f}, std::array<float, 3>{1.0f, 1.0f, 0.0f});
+    grouped->turn_mesh_around_axis(3, 0.7f, std::array<float, 3>{0.0f, 0.1f, 0.0f},
+                                   std::array<float, 3>{0.0f, 0.0f, 1.0f});
+    grouped->turn_mesh_around_axis(17, -0.4f, std::array<float, 3>{0.2f, 0.0f, -0.1f},
+                                   std::array<float, 3>{1.0f, 1.0f, 0.0f});
     fixtures.push_back({"multi_mesh_rotated", std::move(grouped), 256});
 
     return fixtures;
@@ -273,11 +278,11 @@ TEST(GpuGoldenTest, PixelForceTorque) {
                             AeroConditions aero = leo_conditions();
                             glm::vec3 torque__Nm(0.0f);
                             glm::vec3 force__N(0.0f);
-                            const int status =
-                                calculator.calc_aero_torque_force(direction * 7500.0f, 300.0f, aero, torque__Nm, force__N);
+                            const int status = calculator.calc_aero_torque_force(direction * 7500.0f, 300.0f, aero,
+                                                                                 torque__Nm, force__N);
                             return "status=" + std::to_string(status) + " F " + describe(force__N) + " T " +
-                                   describe(torque__Nm) + " wet " + describe(calculator.last_wetted_area()) +
-                                   " proj " + describe(calculator.last_projected_area());
+                                   describe(torque__Nm) + " wet " + describe(calculator.last_wetted_area()) + " proj " +
+                                   describe(calculator.last_projected_area());
                         });
                     }
                 }
