@@ -10,14 +10,14 @@ namespace vat::gpu {
 
 namespace {
 
-constexpr int k_unset = -1;
-std::atomic<int> g_default_backend{k_unset};
+constexpr int UNSET = -1;
+std::atomic<int> g_default_backend{UNSET};
 
 } // namespace
 
 void set_default_backend(Backend backend) { g_default_backend.store(static_cast<int>(backend)); }
 
-void clear_default_backend() { g_default_backend.store(k_unset); }
+void clear_default_backend() { g_default_backend.store(UNSET); }
 
 std::optional<Backend> parse_backend(std::string_view name) {
     std::string lower(name);
@@ -44,7 +44,7 @@ std::string to_string(Backend backend) {
 
 Backend default_backend() {
     const int set = g_default_backend.load();
-    if (set != k_unset) {
+    if (set != UNSET) {
         return static_cast<Backend>(set);
     }
     const char* env = std::getenv("VAT_GPU_BACKEND");

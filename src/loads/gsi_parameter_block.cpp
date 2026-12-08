@@ -12,7 +12,7 @@ GsiParameterBlock::GsiParameterBlock(const std::vector<GlslUniform>& uniforms) {
     if (m_members.empty()) {
         return;
     }
-    m_declaration = "layout(std140, binding = " + std::to_string(binding) + ") uniform GsiParameters\n{\n";
+    m_declaration = "layout(std140, binding = " + std::to_string(BINDING) + ") uniform GsiParameters\n{\n";
     for (const Member& member : m_members) {
         m_declaration += std::string("    ") + (member.is_int ? "int " : "float ") + member.name + ";\n";
     }

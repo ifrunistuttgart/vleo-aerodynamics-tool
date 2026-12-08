@@ -61,7 +61,7 @@ GLuint link_program(std::initializer_list<GLuint> stages) {
 
 GlGraphicsPipeline::GlGraphicsPipeline(State& state, const gpu::GraphicsPipelineDesc& desc)
     : m_state(state), m_desc(desc) {
-    if (desc.push_constant_bytes > k_max_push_bytes) {
+    if (desc.push_constant_bytes > MAX_PUSH_BYTES) {
         throw std::invalid_argument("GlDevice::create_pipeline: push constants are limited to 128 bytes");
     }
     ScopedCurrentContext scope(m_state.context);
@@ -90,7 +90,7 @@ GlGraphicsPipeline::~GlGraphicsPipeline() {
 }
 
 GlComputePipeline::GlComputePipeline(State& state, const gpu::ComputePipelineDesc& desc) : m_state(state) {
-    if (desc.push_constant_bytes > k_max_push_bytes) {
+    if (desc.push_constant_bytes > MAX_PUSH_BYTES) {
         throw std::invalid_argument("GlDevice::create_pipeline: push constants are limited to 128 bytes");
     }
     ScopedCurrentContext scope(m_state.context);

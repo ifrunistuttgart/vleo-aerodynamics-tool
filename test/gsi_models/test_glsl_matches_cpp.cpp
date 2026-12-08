@@ -114,7 +114,7 @@ std::vector<glm::vec4> run_glsl(gpu::IDevice& device, const IGSIModel& model, co
     if (!block.empty()) {
         const std::vector<std::byte> packed = block.pack(model.glsl_uniforms(aero));
         gsi_buffer = device.create_buffer({packed.size(), gpu::BufferUsage::Uniform}, packed);
-        bindings.uniform_buffers.emplace_back(loads::GsiParameterBlock::binding, gsi_buffer.get());
+        bindings.uniform_buffers.emplace_back(loads::GsiParameterBlock::BINDING, gsi_buffer.get());
     }
 
     {

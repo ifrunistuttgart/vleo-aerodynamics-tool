@@ -12,10 +12,10 @@ namespace vat::loads {
 
 namespace {
 
-using pixel_shader_sources::k_first_sampler_binding;
-using pixel_shader_sources::k_partials_binding;
-using pixel_shader_sources::k_pressure_image_binding;
-using pixel_shader_sources::k_tile_size;
+using pixel_shader_sources::FIRST_SAMPLER_BINDING;
+using pixel_shader_sources::PARTIALS_BINDING;
+using pixel_shader_sources::PRESSURE_IMAGE_BINDING;
+using pixel_shader_sources::TILE_SIZE;
 
 /** @brief std140 mirror of the integration shader's `PushConstants` block. */
 struct alignas(16) PushConstants {
@@ -27,7 +27,7 @@ static_assert(sizeof(PushConstants) == 16, "PushConstants must match the std140 
 } // namespace
 
 PixelLoadIntegrator::PixelLoadIntegrator(gpu::IDevice& device, unsigned int num_pixel, bool keep_pressure_image)
-    : m_device(device), m_num_pixel(num_pixel), m_num_groups((num_pixel + k_tile_size - 1) / k_tile_size),
+    : m_device(device), m_num_pixel(num_pixel), m_num_groups((num_pixel + TILE_SIZE - 1) / TILE_SIZE),
       m_partials(2 * static_cast<size_t>(m_num_groups) * m_num_groups) {
     gpu::ComputePipelineDesc pipeline_desc;
     pipeline_desc.glsl = pixel_shader_sources::integration_body(keep_pressure_image);
@@ -75,12 +75,12 @@ PixelLoadIntegrator::Sums PixelLoadIntegrator::integrate(std::span<const gpu::IT
     push.pixel_area__m2 = pixel_area__m2;
 
     gpu::Bindings bindings;
-    bindings.storage_buffers = {{k_partials_binding, m_partials_buffer.get()}};
+    bindings.storage_buffers = {{PARTIALS_BINDING, m_partials_buffer.get()}};
     for (size_t i = 0; i < g_buffer.size(); ++i) {
-        bindings.sampled_textures.emplace_back(k_first_sampler_binding + static_cast<unsigned int>(i), g_buffer[i]);
+        bindings.sampled_textures.emplace_back(FIRST_SAMPLER_BINDING + static_cast<unsigned int>(i), g_buffer[i]);
     }
     if (m_pressure_texture) {
-        bindings.storage_images = {{k_pressure_image_binding, m_pressure_texture.get()}};
+        bindings.storage_images = {{PRESSURE_IMAGE_BINDING, m_pressure_texture.get()}};
     }
 
     const std::unique_ptr<gpu::ICommandList> commands = m_device.begin();

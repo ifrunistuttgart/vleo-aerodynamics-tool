@@ -17,7 +17,7 @@ namespace vat::gpu {
  *
  * It must not be used in Bindings.
  */
-inline constexpr uint32_t k_push_constant_binding = 15;
+inline constexpr uint32_t PUSH_CONSTANT_BINDING = 15;
 
 /** @brief Graphics API a device is built on. */
 enum class Backend { OpenGL, Vulkan };
@@ -137,7 +137,7 @@ public:
  * @brief Resources a draw or dispatch reads and writes.
  *
  * One binding namespace (Vulkan set 0), so every number is unique across the four lists.
- * Binding k_push_constant_binding (15) is reserved for the push-constant block and must not
+ * Binding PUSH_CONSTANT_BINDING (15) is reserved for the push-constant block and must not
  * appear in any list; a backend throws std::invalid_argument if it does.
  */
 struct Bindings {
@@ -186,7 +186,7 @@ public:
     /**
      * @brief Sets the push block (at most 128 bytes) of the current pipeline.
      *
-     * The block occupies binding k_push_constant_binding (15), which Bindings must not use.
+     * The block occupies binding PUSH_CONSTANT_BINDING (15), which Bindings must not use.
      */
     virtual void push_constants(std::span<const std::byte>) = 0;
     /** @brief Draws vertices [first_vertex, first_vertex + vertex_count). */

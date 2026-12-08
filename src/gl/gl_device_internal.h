@@ -25,9 +25,9 @@
 
 namespace vat::gl::detail {
 
-static_assert(gpu::k_push_constant_binding == 15, "VAT_PUSH in the GL preamble uses binding 15");
+static_assert(gpu::PUSH_CONSTANT_BINDING == 15, "VAT_PUSH in the GL preamble uses binding 15");
 /** @brief Size of the push-constant uniform block. */
-inline constexpr size_t k_max_push_bytes = 128;
+inline constexpr size_t MAX_PUSH_BYTES = 128;
 
 /** @brief Downcasts an interface object to its GL type; throws std::invalid_argument if it came from elsewhere. */
 template <class T, class I>
@@ -47,8 +47,8 @@ namespace vat::gl {
 /** @brief Context, push block and framebuffer cache shared by one device and its objects. */
 struct GlDevice::State {
     using FboKey = std::pair<int, std::vector<uint64_t>>;
-    static constexpr int k_pass_fbo = 0;
-    static constexpr int k_resolve_fbo = 1;
+    static constexpr int PASS_FBO = 0;
+    static constexpr int RESOLVE_FBO = 1;
 
     GlfwOpenGLContext context{64, 64, "GL device", false};
     GLuint push_buffer = 0;

@@ -34,7 +34,7 @@ std::string sample_offsets_declaration(const std::vector<glm::vec2>& offsets) {
 
 std::string g_buffer_vertex_body() {
     gpu::ShaderSource vertex(pixel_glsl::g_buffer_vertex_shader);
-    vertex.set("frame_binding", k_frame_binding);
+    vertex.set("frame_binding", FRAME_BINDING);
     return vertex.glsl();
 }
 
@@ -43,7 +43,7 @@ std::string g_buffer_fragment_body(unsigned int num_msaa_samples, bool write_pre
     gpu::ShaderSource fragment(pixel_glsl::g_buffer_fragment_shader);
     fragment.set("num_msaa_samples", num_msaa_samples)
         .set("write_pressure", write_pressure ? 1 : 0)
-        .set("frame_binding", k_frame_binding)
+        .set("frame_binding", FRAME_BINDING)
         .set("sample_offsets", sample_offsets)
         .set("gsi_model", gsi_parameters_and_model);
     return fragment.glsl();
@@ -52,16 +52,16 @@ std::string g_buffer_fragment_body(unsigned int num_msaa_samples, bool write_pre
 std::string integration_body(bool write_pressure) {
     gpu::ShaderSource source(pixel_glsl::integration_shader);
     source.set("write_pressure", write_pressure ? 1 : 0)
-        .set("workgroup_size", k_workgroup_size)
-        .set("pixels_per_invocation_axis", k_pixels_per_invocation_axis)
-        .set("tile_size", k_tile_size)
-        .set("num_invocations", k_num_invocations)
-        .set("first_stride", k_num_invocations / 2)
-        .set("partials_binding", k_partials_binding)
-        .set("force_sampler_binding", k_first_sampler_binding)
-        .set("torque_sampler_binding", k_first_sampler_binding + 1)
-        .set("pressure_sampler_binding", k_first_sampler_binding + 2)
-        .set("pressure_image_binding", k_pressure_image_binding);
+        .set("workgroup_size", WORKGROUP_SIZE)
+        .set("pixels_per_invocation_axis", PIXELS_PER_INVOCATION_AXIS)
+        .set("tile_size", TILE_SIZE)
+        .set("num_invocations", NUM_INVOCATIONS)
+        .set("first_stride", NUM_INVOCATIONS / 2)
+        .set("partials_binding", PARTIALS_BINDING)
+        .set("force_sampler_binding", FIRST_SAMPLER_BINDING)
+        .set("torque_sampler_binding", FIRST_SAMPLER_BINDING + 1)
+        .set("pressure_sampler_binding", FIRST_SAMPLER_BINDING + 2)
+        .set("pressure_image_binding", PRESSURE_IMAGE_BINDING);
     return source.glsl();
 }
 

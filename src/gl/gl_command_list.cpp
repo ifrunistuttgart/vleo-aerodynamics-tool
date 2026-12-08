@@ -16,8 +16,8 @@ void require_pass(bool condition, const char* message) {
 }
 
 void check_no_push_binding(uint32_t binding) {
-    if (binding == gpu::k_push_constant_binding) {
-        throw std::invalid_argument("GlDevice: binding " + std::to_string(gpu::k_push_constant_binding) +
+    if (binding == gpu::PUSH_CONSTANT_BINDING) {
+        throw std::invalid_argument("GlDevice: binding " + std::to_string(gpu::PUSH_CONSTANT_BINDING) +
                                     " is reserved for the push-constant block");
     }
 }
@@ -58,14 +58,14 @@ void bind_resources(const gpu::Bindings& bindings) {
 }
 
 void upload_push(State& state, std::span<const std::byte> bytes) {
-    if (bytes.size() > k_max_push_bytes) {
+    if (bytes.size() > MAX_PUSH_BYTES) {
         throw std::invalid_argument("GlDevice: push constants are limited to 128 bytes");
     }
     GLCall(glBindBuffer(GL_UNIFORM_BUFFER, state.push_buffer));
     if (!bytes.empty()) {
         GLCall(glBufferSubData(GL_UNIFORM_BUFFER, 0, static_cast<GLsizeiptr>(bytes.size()), bytes.data()));
     }
-    GLCall(glBindBufferBase(GL_UNIFORM_BUFFER, gpu::k_push_constant_binding, state.push_buffer));
+    GLCall(glBindBufferBase(GL_UNIFORM_BUFFER, gpu::PUSH_CONSTANT_BINDING, state.push_buffer));
 }
 
 } // namespace
@@ -181,7 +181,7 @@ void GlCommandList::bind_pipeline(gpu::IGraphicsPipeline& pipeline) {
     GLCall(glDepthFunc(to_gl_depth_func(desc.depth_compare)));
     GLCall(glDepthMask(desc.depth_write ? GL_TRUE : GL_FALSE));
     GLCall(glEnable(GL_MULTISAMPLE)); // no effect on a single-sample framebuffer
-    GLCall(glBindBufferBase(GL_UNIFORM_BUFFER, gpu::k_push_constant_binding, m_state.push_buffer));
+    GLCall(glBindBufferBase(GL_UNIFORM_BUFFER, gpu::PUSH_CONSTANT_BINDING, m_state.push_buffer));
     m_pipeline = &gl_pipeline;
 }
 
@@ -274,7 +274,7 @@ GLuint pass_framebuffer(State& state, const PassTargets& targets) {
         ids.push_back(color->serial());
     }
     ids.push_back(depth != nullptr ? depth->serial() : 0);
-    const State::FboKey key{State::k_pass_fbo, ids};
+    const State::FboKey key{State::PASS_FBO, ids};
     if (auto it = state.fbo_cache.find(key); it != state.fbo_cache.end()) {
         return it->second;
     }
@@ -317,7 +317,7 @@ GLuint resolve_framebuffer(State& state, const std::vector<GlTexture*>& resolves
     for (const GlTexture* resolve : resolves) {
         ids.push_back(resolve->serial());
     }
-    const State::FboKey key{State::k_resolve_fbo, ids};
+    const State::FboKey key{State::RESOLVE_FBO, ids};
     if (auto it = state.fbo_cache.find(key); it != state.fbo_cache.end()) {
         return it->second;
     }

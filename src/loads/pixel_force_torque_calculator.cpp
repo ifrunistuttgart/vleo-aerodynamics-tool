@@ -127,7 +127,7 @@ bool create_render_targets(gpu::IDevice& device, std::vector<std::unique_ptr<gpu
     return true;
 }
 
-using pixel_shader_sources::k_frame_binding; // `Frame` block of the G-buffer shaders
+using pixel_shader_sources::FRAME_BINDING; // `Frame` block of the G-buffer shaders
 
 /** @brief std140 mirror of the G-buffer shaders' `PushConstants` block; a mat3 is three vec4 columns. */
 struct alignas(16) PushConstants {
@@ -140,14 +140,14 @@ static_assert(offsetof(PushConstants, normal_matrix) == 64);
 /** @brief std140 mirror of the G-buffer shaders' `Frame` block. */
 struct alignas(16) FrameBlock {
     glm::mat4 view_projection; // offset 0
-    float v_rel[3];            // offset 64 (vec3)
-    float surface_temp;        // offset 76, packs into the vec3's last slot
+    float v_rel__m_per_s[3];   // offset 64 (vec3)
+    float surface_temp__K;     // offset 76, packs into the vec3's last slot
     float min_cos_delta;       // offset 80
     float edge_on_threshold;   // offset 84
     float padding[2];          // block size is a multiple of 16
 };
 static_assert(sizeof(FrameBlock) == 96, "FrameBlock must match the std140 layout of the GLSL block");
-static_assert(offsetof(FrameBlock, v_rel) == 64 && offsetof(FrameBlock, surface_temp) == 76);
+static_assert(offsetof(FrameBlock, v_rel__m_per_s) == 64 && offsetof(FrameBlock, surface_temp__K) == 76);
 static_assert(offsetof(FrameBlock, min_cos_delta) == 80 && offsetof(FrameBlock, edge_on_threshold) == 84);
 
 } // namespace
@@ -297,10 +297,10 @@ int PixelForceTorqueCalculator::calc_aero_torque_force(const glm::vec3& v_rel__m
     // written before the command list is opened.
     FrameBlock frame{};
     frame.view_projection = view_projection;
-    frame.v_rel[0] = v_rel__m_per_s.x;
-    frame.v_rel[1] = v_rel__m_per_s.y;
-    frame.v_rel[2] = v_rel__m_per_s.z;
-    frame.surface_temp = surface_temp__K;
+    frame.v_rel__m_per_s[0] = v_rel__m_per_s.x;
+    frame.v_rel__m_per_s[1] = v_rel__m_per_s.y;
+    frame.v_rel__m_per_s[2] = v_rel__m_per_s.z;
+    frame.surface_temp__K = surface_temp__K;
     frame.min_cos_delta = m_min_cos_delta;
     frame.edge_on_threshold = edge_on_threshold(rel_speed);
     m_gpu->frame_buffer->upload(std::as_bytes(std::span<const FrameBlock>(&frame, 1)));
@@ -309,9 +309,9 @@ int PixelForceTorqueCalculator::calc_aero_torque_force(const glm::vec3& v_rel__m
     }
 
     gpu::Bindings bindings;
-    bindings.uniform_buffers = {{k_frame_binding, m_gpu->frame_buffer.get()}};
+    bindings.uniform_buffers = {{FRAME_BINDING, m_gpu->frame_buffer.get()}};
     if (m_gpu->gsi_buffer) {
-        bindings.uniform_buffers.emplace_back(GsiParameterBlock::binding, m_gpu->gsi_buffer.get());
+        bindings.uniform_buffers.emplace_back(GsiParameterBlock::BINDING, m_gpu->gsi_buffer.get());
     }
     gpu::IBuffer* const vertex_buffers[] = {m_gpu->vertex_buffer.get(), m_gpu->normal_buffer.get()};
 

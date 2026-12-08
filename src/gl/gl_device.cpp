@@ -22,7 +22,7 @@ using detail::GlTexture;
 GlDevice::State::State() {
     GLCall(glGenBuffers(1, &push_buffer));
     GLCall(glBindBuffer(GL_UNIFORM_BUFFER, push_buffer));
-    GLCall(glBufferData(GL_UNIFORM_BUFFER, detail::k_max_push_bytes, nullptr, GL_DYNAMIC_DRAW));
+    GLCall(glBufferData(GL_UNIFORM_BUFFER, detail::MAX_PUSH_BYTES, nullptr, GL_DYNAMIC_DRAW));
     GLCall(glBindBuffer(GL_UNIFORM_BUFFER, 0));
 }
 

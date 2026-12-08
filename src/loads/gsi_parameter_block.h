@@ -16,7 +16,7 @@ namespace vat::loads {
 class GsiParameterBlock {
 public:
     /** @brief Binding index of the `GsiParameters` block (Frame is 1, the push block 15). */
-    static constexpr unsigned int binding = 2;
+    static constexpr unsigned int BINDING = 2;
 
     /**
      * @brief Fixes the member list (names, types, order).

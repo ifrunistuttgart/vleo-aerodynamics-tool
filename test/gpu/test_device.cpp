@@ -58,7 +58,7 @@ bool supports_msaa(const IDevice& device, uint32_t samples) {
     } while (false)
 
 // One vertex stage for every render test: position (slot 0) and a per-vertex id (slot 1).
-constexpr const char* k_vertex_glsl = R"GLSL(
+constexpr const char* VERTEX_GLSL = R"GLSL(
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in uint a_id;
 layout(location = 0) flat out uint v_id;
@@ -68,14 +68,14 @@ void main() {
 }
 )GLSL";
 
-constexpr const char* k_fragment_glsl = R"GLSL(
+constexpr const char* FRAGMENT_GLSL = R"GLSL(
 layout(location = 0) flat in uint v_id;
 layout(location = 0) out vec4 o_color;
 VAT_PUSH Push { float u_green; };
 void main() { o_color = vec4(float(v_id), u_green, 0.0, 1.0); }
 )GLSL";
 
-constexpr const char* k_point_vertex_glsl = R"GLSL(
+constexpr const char* POINT_VERTEX_GLSL = R"GLSL(
 layout(location = 0) in vec3 a_pos;
 void main() {
     gl_PointSize = 1.0;
@@ -83,12 +83,12 @@ void main() {
 }
 )GLSL";
 
-constexpr const char* k_point_fragment_glsl = R"GLSL(
+constexpr const char* POINT_FRAGMENT_GLSL = R"GLSL(
 layout(location = 0) out vec4 o_color;
 void main() { o_color = vec4(1.0, 0.0, 0.0, 1.0); }
 )GLSL";
 
-constexpr const char* k_compute_glsl = R"GLSL(
+constexpr const char* COMPUTE_GLSL = R"GLSL(
 layout(local_size_x = 64) in;
 layout(std430, binding = 0) buffer Out { uint data[]; };
 layout(std140, binding = 1) uniform Params { uint u_scale; };
@@ -115,8 +115,8 @@ protected:
 
     GraphicsPipelineDesc triangle_pipeline(CompareOp compare, uint32_t samples = 1) const {
         GraphicsPipelineDesc desc;
-        desc.vertex_glsl = k_vertex_glsl;
-        desc.fragment_glsl = k_fragment_glsl;
+        desc.vertex_glsl = VERTEX_GLSL;
+        desc.fragment_glsl = FRAGMENT_GLSL;
         desc.inputs = {{0, 0, VertexFormat::Float3}, {1, 1, VertexFormat::UInt1}};
         desc.color_formats = {Format::RGBA32F};
         desc.depth_compare = compare;
@@ -206,20 +206,20 @@ TEST_P(DeviceTest, BufferRangeChecks) {
 }
 
 TEST_P(DeviceTest, PushConstantBindingIsReserved) {
-    static_assert(k_push_constant_binding == 15);
+    static_assert(PUSH_CONSTANT_BINDING == 15);
     auto buffer = device->create_buffer({16, BufferUsage::Storage});
-    auto pipeline = device->create_pipeline(ComputePipelineDesc{k_compute_glsl, 4});
+    auto pipeline = device->create_pipeline(ComputePipelineDesc{COMPUTE_GLSL, 4});
     auto commands = device->begin();
     Bindings bindings;
-    bindings.storage_buffers = {{k_push_constant_binding, buffer.get()}};
+    bindings.storage_buffers = {{PUSH_CONSTANT_BINDING, buffer.get()}};
     EXPECT_THROW(commands->bind(bindings), std::invalid_argument);
     EXPECT_THROW(commands->dispatch(*pipeline, bindings, {}, 1), std::invalid_argument);
     bindings = {};
-    bindings.uniform_buffers = {{k_push_constant_binding, buffer.get()}};
+    bindings.uniform_buffers = {{PUSH_CONSTANT_BINDING, buffer.get()}};
     EXPECT_THROW(commands->bind(bindings), std::invalid_argument);
     auto texture = color_target(1, 1);
     bindings = {};
-    bindings.sampled_textures = {{k_push_constant_binding, texture.get()}};
+    bindings.sampled_textures = {{PUSH_CONSTANT_BINDING, texture.get()}};
     EXPECT_THROW(commands->bind(bindings), std::invalid_argument);
     device->submit_and_wait(*commands);
 }
@@ -282,7 +282,7 @@ TEST_P(DeviceTest, ComputeDispatchWithStorageUniformAndPushConstants) {
     const uint32_t scale = 3;
     auto params = device->create_buffer({16, BufferUsage::Uniform}, {});
     params->upload(bytes_of(scale));
-    auto pipeline = device->create_pipeline(ComputePipelineDesc{k_compute_glsl, 4});
+    auto pipeline = device->create_pipeline(ComputePipelineDesc{COMPUTE_GLSL, 4});
 
     Bindings bindings;
     bindings.storage_buffers = {{0, output.get()}};
@@ -404,8 +404,8 @@ TEST_P(DeviceTest, BackFacesAreCulledWhenRequested) {
 TEST_P(DeviceTest, PointTopologyWritesOnePixel) {
     constexpr uint32_t size = 4;
     GraphicsPipelineDesc desc;
-    desc.vertex_glsl = k_point_vertex_glsl;
-    desc.fragment_glsl = k_point_fragment_glsl;
+    desc.vertex_glsl = POINT_VERTEX_GLSL;
+    desc.fragment_glsl = POINT_FRAGMENT_GLSL;
     desc.inputs = {{0, 0, VertexFormat::Float3}};
     desc.topology = Topology::Points;
     desc.color_formats = {Format::RGBA32F};

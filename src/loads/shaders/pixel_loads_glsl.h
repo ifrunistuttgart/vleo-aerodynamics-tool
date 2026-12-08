@@ -40,8 +40,8 @@ VAT_PUSH PushConstants
 layout(std140, binding = ${frame_binding}) uniform Frame
 {
     mat4 u_view_projection;
-    vec3 u_v_rel;
-    float u_surface_temp;
+    vec3 u_v_rel__m_per_s;
+    float u_surface_temp__K;
     float u_min_cos_delta;
     float u_edge_on_threshold; // vat::edge_on_threshold(|v_rel|), the leeward classification the CPU uses too.
 };
@@ -65,8 +65,8 @@ inline constexpr const char* g_buffer_fragment_shader = R"GLSL(
 layout(std140, binding = ${frame_binding}) uniform Frame
 {
     mat4 u_view_projection;
-    vec3 u_v_rel;
-    float u_surface_temp;
+    vec3 u_v_rel__m_per_s;
+    float u_surface_temp__K;
     float u_min_cos_delta;
     float u_edge_on_threshold; // vat::edge_on_threshold(|v_rel|), the leeward classification the CPU uses too.
 };
@@ -113,13 +113,13 @@ void main()
 #if VAT_WRITE_PRESSURE
     g_pressure = vec4(0.0);
 #endif
-    float n_dot_v = dot(v_normal, u_v_rel);
+    float n_dot_v = dot(v_normal, u_v_rel__m_per_s);
     // Culling goes by winding, so a triangle whose normal disagrees with it can still land
     // here; leeward triangles are evaluated on the CPU.
     if (n_dot_v > u_edge_on_threshold)
     {
-        float cos_d = n_dot_v / length(u_v_rel);
-        vec3 f = gsi_force_per_projected_area(v_normal, u_v_rel, u_surface_temp);
+        float cos_d = n_dot_v / length(u_v_rel__m_per_s);
+        vec3 f = gsi_force_per_projected_area(v_normal, u_v_rel__m_per_s, u_surface_temp__K);
         g_force = vec4(f, 1.0);
         g_torque = vec4(cross(position, f), 1.0 / max(cos_d, u_min_cos_delta));
 #if VAT_WRITE_PRESSURE

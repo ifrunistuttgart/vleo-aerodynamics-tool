@@ -55,7 +55,7 @@ BinaryShader::BinaryShader(gpu::IDevice& device, unsigned int num_pixel, unsigne
 BinaryShader::~BinaryShader() = default;
 
 int BinaryShader::set_vertices(std::span<const float> vertices, std::span<const std::uint32_t> triangle_ids) {
-    m_num_triangles = static_cast<unsigned int>(triangle_ids.size() / k_vertices_per_triangle);
+    m_num_triangles = static_cast<unsigned int>(triangle_ids.size() / VERTICES_PER_TRIANGLE);
     if (m_num_triangles > MAX_TRIANGLES) {
         SPDLOG_ERROR("Number of triangles ({}) exceeds the maximum supported ({}).", m_num_triangles, MAX_TRIANGLES);
         return -1;
@@ -125,7 +125,7 @@ void BinaryShader::draw_meshes(gpu::ICommandList& commands, const glm::mat4& vie
         push.mvp = view_projection * model_matrices[i];
         push.mark = mark;
         commands.push_constants(std::as_bytes(std::span<const PushConstants>(&push, 1)));
-        const auto num_vertices = static_cast<unsigned int>(num_triangles_per_mesh[i] * k_vertices_per_triangle);
+        const auto num_vertices = static_cast<unsigned int>(num_triangles_per_mesh[i] * VERTICES_PER_TRIANGLE);
         commands.draw(offset, num_vertices);
         offset += num_vertices;
     }

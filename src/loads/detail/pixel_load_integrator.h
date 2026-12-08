@@ -15,7 +15,7 @@ namespace vat::loads {
  * pixel_loads_glsl.h; with MSAA resolved to the sample mean), and they are only scaled and summed.
  *
  * One compute dispatch scales each pixel's force and torque and reduces them in a fixed-order
- * tree to one partial sum per pixel tile (pixel_shader_sources::k_tile_size squared). Only the partial sums are read
+ * tree to one partial sum per pixel tile (pixel_shader_sources::TILE_SIZE squared). Only the partial sums are read
  * back, and they are added up in double in a fixed order, so the result is reproducible bit for bit on a given GPU and
  * driver.
  */

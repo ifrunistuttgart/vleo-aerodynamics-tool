@@ -56,29 +56,29 @@ struct CentroidData {
 
 /**
  * @brief Centroids and unit normals (counter-clockwise winding) of the triangles, and their IDs.
- * @param vertices De-indexed positions, k_floats_per_triangle per triangle.
- * @param vertex_triangle_ids One ID per vertex, repeated k_vertices_per_triangle times per triangle.
+ * @param vertices De-indexed positions, FLOATS_PER_TRIANGLE per triangle.
+ * @param vertex_triangle_ids One ID per vertex, repeated VERTICES_PER_TRIANGLE times per triangle.
  */
 CentroidData compute_centroid_data(std::span<const float> vertices, std::span<const std::uint32_t> vertex_triangle_ids,
                                    unsigned int num_triangles) {
     CentroidData data;
-    data.positions.assign(num_triangles * k_floats_per_vertex, 0.0f);
-    data.normals.assign(num_triangles * k_floats_per_vertex, 0.0f);
+    data.positions.assign(num_triangles * FLOATS_PER_VERTEX, 0.0f);
+    data.normals.assign(num_triangles * FLOATS_PER_VERTEX, 0.0f);
     data.triangle_ids.assign(num_triangles, 0);
     for (unsigned int i = 0; i < num_triangles; i++) {
-        const float* tri = vertices.data() + i * k_floats_per_triangle;
+        const float* tri = vertices.data() + i * FLOATS_PER_TRIANGLE;
         const glm::vec3 v0(tri[0], tri[1], tri[2]);
         const glm::vec3 v1(tri[3], tri[4], tri[5]);
         const glm::vec3 v2(tri[6], tri[7], tri[8]);
-        float* position = &data.positions[i * k_floats_per_vertex];
+        float* position = &data.positions[i * FLOATS_PER_VERTEX];
         position[0] = (tri[0] + tri[3] + tri[6]) / 3.0f;
         position[1] = (tri[1] + tri[4] + tri[7]) / 3.0f;
         position[2] = (tri[2] + tri[5] + tri[8]) / 3.0f;
         const glm::vec3 normal = glm::normalize(glm::cross(v1 - v0, v2 - v0));
-        data.normals[i * k_floats_per_vertex] = normal.x;
-        data.normals[i * k_floats_per_vertex + 1] = normal.y;
-        data.normals[i * k_floats_per_vertex + 2] = normal.z;
-        data.triangle_ids[i] = vertex_triangle_ids[i * k_vertices_per_triangle];
+        data.normals[i * FLOATS_PER_VERTEX] = normal.x;
+        data.normals[i * FLOATS_PER_VERTEX + 1] = normal.y;
+        data.normals[i * FLOATS_PER_VERTEX + 2] = normal.z;
+        data.triangle_ids[i] = vertex_triangle_ids[i * VERTICES_PER_TRIANGLE];
     }
     return data;
 }
@@ -119,7 +119,7 @@ void CoPShader::create_pipelines() {
 }
 
 int CoPShader::set_vertices(std::span<const float> vertices, std::span<const std::uint32_t> triangle_ids) {
-    m_num_triangles = static_cast<unsigned int>(triangle_ids.size() / k_vertices_per_triangle);
+    m_num_triangles = static_cast<unsigned int>(triangle_ids.size() / VERTICES_PER_TRIANGLE);
     if (m_num_triangles > MAX_TRIANGLES) {
         SPDLOG_ERROR("Number of triangles ({}) exceeds the maximum supported ({}).", m_num_triangles, MAX_TRIANGLES);
         return -1;
@@ -203,7 +203,7 @@ std::vector<float> CoPShader::shade_geometry(glm::vec3 v_rel_hat, float bounding
         TrianglePushConstants push{};
         push.mvp = u_MVP;
         commands->push_constants(bytes_of(push));
-        const auto num_vertices = static_cast<unsigned int>(num_triangles_per_mesh[i] * k_vertices_per_triangle);
+        const auto num_vertices = static_cast<unsigned int>(num_triangles_per_mesh[i] * VERTICES_PER_TRIANGLE);
         commands->draw(triangle_offset, num_vertices);
         triangle_offset += num_vertices;
     }
