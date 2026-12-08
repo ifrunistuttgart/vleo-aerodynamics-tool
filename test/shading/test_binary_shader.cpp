@@ -7,11 +7,11 @@
 #include <vector>
 #include <cstdint>
 #include <glm/glm.hpp>
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
+#include <memory>
 
 #include "binary_shader/binary_shader.h"
 #include "geometries/tetraeder_vector.h"
+#include "support/gpu_test_context.h"
 
 using namespace vat;
 using namespace vat::shading;
@@ -70,31 +70,17 @@ unsigned int count_visible(std::span<const float> visible, size_t begin, size_t 
 
 class BinaryShaderTest : public ::testing::Test {
 protected:
-    GLFWwindow* m_window = nullptr;
+    std::unique_ptr<vat::test::GpuTestContext> m_context;
 
     void SetUp() override {
-        ASSERT_TRUE(glfwInit());
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE); // Fenster unsichtbar machen
-        m_window = glfwCreateWindow(800, 800, "Triangle Renderer", nullptr, nullptr);
-        ASSERT_NE(m_window, nullptr);
-        glfwMakeContextCurrent(m_window);
-        ASSERT_EQ(glewInit(), GLEW_OK);
-
-        const auto* gl_version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-        SPDLOG_INFO("OpenGL context initialized successfully with version: {}",
-                    gl_version != nullptr ? gl_version : "unknown");
-    }
-
-    void TearDown() override {
-        if (m_window != nullptr) {
-            glfwDestroyWindow(m_window);
-            m_window = nullptr;
+        try {
+            m_context = std::make_unique<vat::test::GpuTestContext>(800, 800);
+        } catch (const std::exception& e) {
+            FAIL() << "Cannot create OpenGL context: " << e.what();
         }
-        glfwTerminate();
     }
+
+    void TearDown() override { m_context.reset(); }
 
     static void expect_tetrahedron(unsigned int num_msaa_samples) {
         SCOPED_TRACE(::testing::Message() << "num_msaa_samples = " << num_msaa_samples);

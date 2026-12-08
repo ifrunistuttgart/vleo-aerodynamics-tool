@@ -1,30 +1,29 @@
 #pragma once
 #include <vector>
 #include <type_traits>
-#include <GL/glew.h>
-#include "gl_helpers.h"
 
 namespace vat::gl {
 
+/** @brief Component type of a vertex attribute; mapped to the GL enum in vertex_array.cpp. */
+enum class AttributeType { Float, UnsignedInt };
+
 /** @brief One interleaved vertex attribute of a VertexBufferLayout. */
 struct VertexBufferElement {
-    unsigned int type;        /**< GL component type, GL_FLOAT or GL_UNSIGNED_INT. */
-    unsigned int count;       /**< Components per vertex. */
-    unsigned char normalized; /**< GL_TRUE to normalise integer data to [0, 1]. */
+    AttributeType type; /**< Component type. */
+    unsigned int count; /**< Components per vertex. */
+    bool normalized;    /**< Whether integer data is normalised to [0, 1]. */
 
     /**
      * @brief Size of one component in bytes.
-     * @param type GL_FLOAT or GL_UNSIGNED_INT; any other type triggers ASSERT and returns 0.
-     * @return 4 for the supported types.
+     * @param type Component type.
+     * @return 4 for both supported types.
      */
-    static unsigned int get_size_of_type(unsigned int type) {
+    static unsigned int get_size_of_type(AttributeType type) {
         switch (type) {
-        case GL_FLOAT:
-            return 4;
-        case GL_UNSIGNED_INT:
+        case AttributeType::Float:
+        case AttributeType::UnsignedInt:
             return 4;
         }
-        ASSERT(false)
         return 0;
     }
 };
@@ -46,11 +45,11 @@ public:
      */
     template <typename T> void push(unsigned int count) {
         if constexpr (std::is_same_v<T, float>) {
-            m_elements.push_back(VertexBufferElement{GL_FLOAT, count, GL_FALSE});
-            m_stride += count * VertexBufferElement::get_size_of_type(GL_FLOAT);
+            m_elements.push_back(VertexBufferElement{AttributeType::Float, count, false});
+            m_stride += count * VertexBufferElement::get_size_of_type(AttributeType::Float);
         } else if constexpr (std::is_same_v<T, unsigned int>) {
-            m_elements.push_back(VertexBufferElement{GL_UNSIGNED_INT, count, GL_FALSE});
-            m_stride += count * VertexBufferElement::get_size_of_type(GL_UNSIGNED_INT);
+            m_elements.push_back(VertexBufferElement{AttributeType::UnsignedInt, count, false});
+            m_stride += count * VertexBufferElement::get_size_of_type(AttributeType::UnsignedInt);
         } else {
             static_assert(sizeof(T) == 0, "Unsupported type for VertexBufferLayout::push");
         }

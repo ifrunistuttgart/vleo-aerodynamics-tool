@@ -11,7 +11,13 @@ add_executable(
     test_binary_shader.cpp
     test_cop_shader.cpp
     test_viewport.cpp
+    test_pixel_sizing.cpp
     integration_test_pipeline.cpp
+)
+
+target_include_directories(
+    shading_pipeline_test
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 
 target_link_libraries(
@@ -22,6 +28,7 @@ target_link_libraries(
         OpenGL::GL
         glfw
         GLEW::GLEW
+        Vat::gl
         glm::glm
         shading
         core

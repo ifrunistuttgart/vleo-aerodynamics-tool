@@ -74,6 +74,7 @@ unsigned int Shader::create_shader(const std::string& vertex_shader, const std::
             glDeleteShader(vs);
         if (fs)
             glDeleteShader(fs);
+        glDeleteProgram(program);
         return 0;
     }
 
@@ -81,6 +82,21 @@ unsigned int Shader::create_shader(const std::string& vertex_shader, const std::
     glAttachShader(program, fs);
 
     glLinkProgram(program);
+
+    int link_status = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &link_status);
+    if (link_status == GL_FALSE) {
+        int length = 0;
+        glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
+        std::string message(length > 0 ? length : 1, '\0');
+        glGetProgramInfoLog(program, length, &length, &message[0]);
+        SPDLOG_ERROR("Failed to link shader program! InfoLog:\n{}", message);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        glDeleteProgram(program);
+        return 0;
+    }
+
     glValidateProgram(program);
 
     glDeleteShader(vs);

@@ -5,10 +5,10 @@
 #include <string>
 #include <vector>
 #include <glm/glm.hpp>
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
+#include <memory>
 
 #include "shading_algorithm_factory.h"
+#include "support/gpu_test_context.h"
 
 using namespace vat::shading;
 
@@ -51,26 +51,17 @@ struct ViewportCase {
 
 class ShadingViewportTest : public ::testing::TestWithParam<ViewportCase> {
 protected:
-    GLFWwindow* m_window = nullptr;
+    std::unique_ptr<vat::test::GpuTestContext> m_context;
 
     void SetUp() override {
-        ASSERT_TRUE(glfwInit());
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-        m_window = glfwCreateWindow(64, 64, "viewport test", nullptr, nullptr);
-        ASSERT_NE(m_window, nullptr);
-        glfwMakeContextCurrent(m_window);
-        ASSERT_EQ(glewInit(), GLEW_OK);
+        try {
+            m_context = std::make_unique<vat::test::GpuTestContext>(64, 64);
+        } catch (const std::exception& e) {
+            FAIL() << "Cannot create OpenGL context: " << e.what();
+        }
     }
 
-    void TearDown() override {
-        if (m_window != nullptr) {
-            glfwDestroyWindow(m_window);
-        }
-        glfwTerminate();
-    }
+    void TearDown() override { m_context.reset(); }
 };
 
 TEST_P(ShadingViewportTest, RendersAtNumPixelNotWindowSize) {

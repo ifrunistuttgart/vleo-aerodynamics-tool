@@ -8,7 +8,10 @@ namespace vat::gl {
 
 VertexArray::VertexArray() : m_attrib_index(0) { GLCall(glGenVertexArrays(1, &m_vertex_array_id)); }
 
-VertexArray::~VertexArray() { unbind(); }
+VertexArray::~VertexArray() {
+    unbind();
+    GLCall(glDeleteVertexArrays(1, &m_vertex_array_id));
+}
 
 void VertexArray::add_buffer(const VertexBuffer& vb, const VertexBufferLayout& layout) {
     bind();
@@ -23,11 +26,11 @@ void VertexArray::add_buffer(const VertexBuffer& vb, const VertexBufferLayout& l
         unsigned int attrib_index = m_attrib_index + i;
         GLCall(glEnableVertexAttribArray(attrib_index));
 
-        if (element.type == GL_UNSIGNED_INT || element.type == GL_INT) {
-            GLCall(glVertexAttribIPointer(attrib_index, element.count, element.type, layout.get_stride(),
+        if (element.type == AttributeType::UnsignedInt) {
+            GLCall(glVertexAttribIPointer(attrib_index, element.count, GL_UNSIGNED_INT, layout.get_stride(),
                                           (const void*)offset));
         } else {
-            GLCall(glVertexAttribPointer(attrib_index, element.count, element.type, element.normalized,
+            GLCall(glVertexAttribPointer(attrib_index, element.count, GL_FLOAT, element.normalized ? GL_TRUE : GL_FALSE,
                                          layout.get_stride(), (const void*)offset));
         }
 

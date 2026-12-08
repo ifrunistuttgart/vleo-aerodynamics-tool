@@ -7,8 +7,11 @@
 #include "Igeometry_shading_data.h"
 #include "Ishading_algorithm.h"
 #include "shading_algorithm_factory.h"
-#include "glfw_opengl_context.h"
 #include "pixel_sizing.h"
+
+namespace vat::gl {
+class GlfwOpenGLContext;
+}
 
 namespace vat::shading {
 

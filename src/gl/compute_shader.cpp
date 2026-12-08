@@ -67,11 +67,26 @@ unsigned int ComputeShader::create_shader(const std::string& source) {
 
     if (cs == 0) {
         SPDLOG_ERROR("Compute shader compilation failed, aborting shader program creation.");
+        glDeleteProgram(program);
         return 0;
     }
 
     glAttachShader(program, cs);
     glLinkProgram(program);
+
+    int link_status = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &link_status);
+    if (link_status == GL_FALSE) {
+        int length = 0;
+        glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
+        std::string message(length > 0 ? length : 1, '\0');
+        glGetProgramInfoLog(program, length, &length, &message[0]);
+        SPDLOG_ERROR("Failed to link compute shader program! InfoLog:\n{}", message);
+        glDeleteShader(cs);
+        glDeleteProgram(program);
+        return 0;
+    }
+
     glValidateProgram(program);
 
     glDeleteShader(cs);
