@@ -4,10 +4,7 @@
 #include <vector>
 #include <glm/glm.hpp>
 
-#include "compute_shader.h"
-#include "shader_storage_buffer.h"
-#include "uniform_buffer.h"
-#include "texture_2d.h"
+#include "device.h"
 
 namespace vat::loads {
 
@@ -37,13 +34,12 @@ public:
     /**
      * @brief Compiles the integration shader and allocates the partial-sum buffer.
      *
-     * A context must be current.
-     *
+     * @param device Device to run on; referenced, must outlive the integrator.
      * @param num_pixel Edge length of the square G-buffer.
      * @param keep_pressure_image Also write and read back the per-pixel pressure.
      * @throws std::runtime_error if the pressure image cannot be allocated.
      */
-    PixelLoadIntegrator(unsigned int num_pixel, bool keep_pressure_image);
+    PixelLoadIntegrator(gpu::IDevice& device, unsigned int num_pixel, bool keep_pressure_image);
     ~PixelLoadIntegrator();
 
     PixelLoadIntegrator(const PixelLoadIntegrator&) = delete;
@@ -55,7 +51,7 @@ public:
     /**
      * @brief Scales the per-pixel loads by the pixel area and sums them.
      *
-     * @param g_buffer Single-sample RGBA32F textures, num_g_buffer_textures() of them.
+     * @param g_buffer Single-sample RGBA32F sampled textures, num_g_buffer_textures() of them.
      *                 (f, coverage), (r x f, wetted-area weight) and, with the pressure
      *                 image, (pressure) per pixel; see pixel_loads_glsl.h.
      * @param pixel_area__m2 Area of one pixel in the flow plane [m^2].
@@ -64,17 +60,17 @@ public:
      * @return The summed force, torque, wetted area and coverage-weighted windward pixel count.
      * @throws std::invalid_argument if the number of textures is wrong or one is multisampled.
      */
-    Sums integrate(std::span<const std::shared_ptr<gl::Texture2D>> g_buffer, float pixel_area__m2,
+    Sums integrate(std::span<const gpu::ITexture* const> g_buffer, float pixel_area__m2,
                    std::vector<float>& pressure_image);
 
 private:
-    std::unique_ptr<gl::ComputeShader> m_shader;
+    gpu::IDevice& m_device;
+    std::unique_ptr<gpu::IComputePipeline> m_pipeline;
     unsigned int m_num_pixel;
     unsigned int m_num_groups;                         // per axis
     std::vector<glm::vec4> m_partials;                 // reused staging buffer for the readback
-    gl::ShaderStorageBuffer m_partials_buffer;         // one force and one torque vec4 per workgroup
-    gl::UniformBuffer m_push_buffer;                   // the `PushConstants` block: the pixel area
-    std::unique_ptr<gl::Texture2D> m_pressure_texture; // R32F, only if the pressure image is kept
+    std::unique_ptr<gpu::IBuffer> m_partials_buffer;   // one force and one torque vec4 per workgroup
+    std::unique_ptr<gpu::ITexture> m_pressure_texture; // R32F, only if the pressure image is kept
 };
 
 } // namespace vat::loads

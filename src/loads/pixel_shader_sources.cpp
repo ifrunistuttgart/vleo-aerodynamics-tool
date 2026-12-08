@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdio>
 
-#include "glsl_preamble.h"
 #include "shader_source.h"
 #include "shaders/pixel_loads_glsl.h"
 
@@ -49,19 +48,6 @@ std::string integration_body(bool write_pressure) {
     gpu::ShaderSource source(pixel_glsl::integration_shader);
     source.set("write_pressure", write_pressure ? 1 : 0);
     return source.glsl();
-}
-
-std::string g_buffer_vertex_source_gl() { return gl::with_glsl_preamble(g_buffer_vertex_body()); }
-
-std::string g_buffer_fragment_source_gl(unsigned int num_msaa_samples, bool write_pressure,
-                                        const std::string& sample_offsets,
-                                        const std::string& gsi_parameters_and_model) {
-    return gl::with_glsl_preamble(
-        g_buffer_fragment_body(num_msaa_samples, write_pressure, sample_offsets, gsi_parameters_and_model));
-}
-
-std::string integration_source_gl(bool write_pressure) {
-    return gl::with_glsl_preamble(integration_body(write_pressure));
 }
 
 } // namespace vat::loads::pixel_shader_sources

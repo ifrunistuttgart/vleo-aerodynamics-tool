@@ -19,8 +19,8 @@ namespace vat::loads {
  * sums dF = f * A_px and dT = (r x f) * A_px over the windward pixels on the GPU, with
  * A_px = (2R / num_pixel)^2.
  *
- * With MSAA, pass 1 stores the load in every sample the triangle covers; the hardware resolve
- * (glBlitFramebuffer, which averages the samples) then gives each pixel the mean load of
+ * With MSAA, pass 1 stores the load in every sample the triangle covers; the resolve
+ * (which averages the samples) then gives each pixel the mean load of
  * its samples. A pixel cut by a silhouette or shadow edge counts with its covered part, and
  * a pixel on a crease gets the mean of its faces' loads, as if every sample had been
  * evaluated.
@@ -29,7 +29,7 @@ namespace vat::loads {
  * are evaluated per triangle on the CPU with the GSI model and no shadowing, as in
  * HybridForceTorqueCalculator.
  *
- * Owns its own hidden OpenGL context, so it needs no shading pipeline. The GSI model
+ * Owns its own GPU device (gpu::create_device()), so it needs no shading pipeline. The GSI model
  * must provide a GPU implementation (IGSIModel::glsl_force_per_projected_area()).
  *
  * The geometry and GSI model are held by reference: the caller owns them and must keep them
@@ -38,7 +38,7 @@ namespace vat::loads {
 class PixelForceTorqueCalculator : public IAeroLoadCalculator {
 public:
     /**
-     * @brief Creates the hidden OpenGL context, the G-buffer and the shaders, and uploads the
+     * @brief Creates the GPU device, the G-buffer and the shaders, and uploads the
      * geometry.
      *
      * The untransformed vertices and normals are uploaded once, here. Each evaluation then only
@@ -67,7 +67,7 @@ public:
      * @throws std::invalid_argument if the model has no GPU implementation, num_pixel is 0 or
      *         num_msaa_samples is 0.
      * @throws std::runtime_error if the G-buffer cannot be allocated even with one sample, or if
-     *         the OpenGL context (GLFW/GLEW) or the pressure image cannot be created.
+     *         the GPU device or the pressure image cannot be created.
      */
     PixelForceTorqueCalculator(IGeometryShadingData& geometry, IGSIModel& gsi_model, unsigned int num_pixel,
                                unsigned int num_msaa_samples = 1, bool keep_pressure_image = false,

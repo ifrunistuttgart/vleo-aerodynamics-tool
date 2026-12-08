@@ -6,10 +6,10 @@
 namespace vat::loads {
 
 /**
- * @brief Assembly of the final GLSL sources of the pixel-load calculator (pure string work, no OpenGL).
+ * @brief Assembly of the final GLSL sources of the pixel-load calculator (pure string work, no graphics API).
  *
- * Each function fills the placeholders of the embedded template and prepends the GL preamble, i.e.
- * it returns exactly the text the calculator compiles. They are shared with the shader-compile test.
+ * Each function fills the placeholders of the embedded template. The device adds its preamble when the
+ * pipeline is created. They are shared with the shader-compile test.
  */
 namespace pixel_shader_sources {
 
@@ -43,16 +43,6 @@ std::string g_buffer_fragment_body(unsigned int num_msaa_samples, bool write_pre
  * @return The GLSL body.
  */
 std::string integration_body(bool write_pressure);
-
-/** @brief g_buffer_vertex_body() with the OpenGL preamble. */
-std::string g_buffer_vertex_source_gl();
-
-/** @brief g_buffer_fragment_body() with the OpenGL preamble. */
-std::string g_buffer_fragment_source_gl(unsigned int num_msaa_samples, bool write_pressure,
-                                        const std::string& sample_offsets, const std::string& gsi_parameters_and_model);
-
-/** @brief integration_body() with the OpenGL preamble. */
-std::string integration_source_gl(bool write_pressure);
 
 } // namespace pixel_shader_sources
 
