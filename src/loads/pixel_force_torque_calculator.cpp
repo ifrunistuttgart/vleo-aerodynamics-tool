@@ -84,6 +84,49 @@ bool create_g_buffer(gpu::IDevice& device, std::vector<std::unique_ptr<gpu::ITex
     }
 }
 
+/**
+ * @brief Allocates the G-buffer for `num_samples` and checks that the final pass can render into it.
+ *
+ * With MSAA the samples are resolved by the device (sample mean) into a single-sample copy, which
+ * the integration reads: much faster than fetching every sample there.
+ * @return false, with nothing left allocated, if the memory is not available or the device rejects
+ * the targets (gpu::OutOfMemory).
+ */
+bool create_render_targets(gpu::IDevice& device, std::vector<std::unique_ptr<gpu::ITexture>>& g_buffer_textures,
+                           std::unique_ptr<gpu::ITexture>& depth_target,
+                           std::vector<std::unique_ptr<gpu::ITexture>>& resolved_textures, unsigned int num_pixel,
+                           unsigned int num_samples, size_t num_targets) {
+    const auto release = [&] {
+        g_buffer_textures.clear();
+        depth_target.reset();
+        resolved_textures.clear();
+    };
+    if (!create_g_buffer(device, g_buffer_textures, &depth_target, num_pixel, num_samples, num_targets,
+                         gpu::RenderTarget | gpu::Sampled)) {
+        return false;
+    }
+    if (num_samples > 1 &&
+        !create_g_buffer(device, resolved_textures, nullptr, num_pixel, 1, num_targets, gpu::Sampled)) {
+        release();
+        return false;
+    }
+    gpu::RenderPassDesc pass;
+    for (const auto& texture : g_buffer_textures) {
+        pass.color.push_back(texture.get());
+    }
+    pass.depth = depth_target.get();
+    for (const auto& texture : resolved_textures) {
+        pass.resolve.push_back(texture.get());
+    }
+    try {
+        device.check_render_targets(pass);
+    } catch (const gpu::OutOfMemory&) {
+        release();
+        return false;
+    }
+    return true;
+}
+
 using pixel_shader_sources::k_frame_binding; // `Frame` block of the G-buffer shaders
 
 /** @brief std140 mirror of the G-buffer shaders' `PushConstants` block; a mat3 is three vec4 columns. */
@@ -148,8 +191,10 @@ PixelForceTorqueCalculator::PixelForceTorqueCalculator(IGeometryShadingData& geo
     const size_t num_targets = m_keep_pressure_image ? 3 : 2;
     // The memory for num_pixel^2 * samples * targets * 16 B can still be too much even within
     // the driver's limit, so halve the sample count until the G-buffer can be allocated.
-    while (!create_g_buffer(device, m_gpu->g_buffer_textures, &m_gpu->depth_target, num_pixel, m_num_msaa_samples,
-                            num_targets, gpu::RenderTarget | gpu::Sampled)) {
+    // Allocating is not enough, the driver can still reject the sample count as a render target
+    // (incomplete framebuffer), so the final pass is checked too. Same structure as BinaryShader.
+    while (!create_render_targets(device, m_gpu->g_buffer_textures, m_gpu->depth_target, m_gpu->resolved_textures,
+                                  num_pixel, m_num_msaa_samples, num_targets)) {
         if (m_num_msaa_samples == 1) {
             SPDLOG_ERROR("PixelForceTorqueCalculator: could not allocate the {}x{} G-buffer", num_pixel, num_pixel);
             throw std::runtime_error("PixelForceTorqueCalculator: could not allocate the G-buffer");
@@ -158,15 +203,6 @@ PixelForceTorqueCalculator::PixelForceTorqueCalculator(IGeometryShadingData& geo
         SPDLOG_WARN("Could not allocate the {}x{} G-buffer with {} samples; retrying with {}.", num_pixel, num_pixel,
                     m_num_msaa_samples, fewer);
         m_num_msaa_samples = fewer;
-    }
-
-    // With MSAA the samples are resolved by the device (sample mean) into a single-sample
-    // copy, which the integration reads: much faster than fetching every sample there.
-    if (m_num_msaa_samples > 1 &&
-        !create_g_buffer(device, m_gpu->resolved_textures, nullptr, num_pixel, 1, num_targets, gpu::Sampled)) {
-        SPDLOG_ERROR("PixelForceTorqueCalculator: could not allocate the {}x{} resolved G-buffer", num_pixel,
-                     num_pixel);
-        throw std::runtime_error("PixelForceTorqueCalculator: could not allocate the resolved G-buffer");
     }
 
     // The model is evaluated once per pixel and triangle, with MSAA at the mean of the covered

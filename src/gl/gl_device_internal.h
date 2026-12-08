@@ -141,6 +141,32 @@ private:
     GLuint m_program = 0;
 };
 
+/** @brief Textures of one render pass, cast to their GL type. */
+struct PassTargets {
+    std::vector<GlTexture*> colors;
+    std::vector<GlTexture*> resolves;
+    GlTexture* depth = nullptr;
+
+    /** @brief The texture whose size and sample count every target must match. */
+    const gpu::TextureDesc& reference() const { return colors.empty() ? depth->desc() : colors.front()->desc(); }
+};
+
+/**
+ * @brief Validates a render-pass description and casts its targets.
+ * @throws std::invalid_argument for an inconsistent description.
+ */
+PassTargets prepare_pass(const gpu::RenderPassDesc& pass);
+/**
+ * @brief The cached framebuffer of the pass's colour and depth targets; a context must be current.
+ * @throws gpu::OutOfMemory if the framebuffer is incomplete.
+ */
+GLuint pass_framebuffer(State& state, const PassTargets& targets);
+/**
+ * @brief The cached framebuffer holding the resolve targets; a context must be current.
+ * @throws gpu::OutOfMemory if the framebuffer is incomplete.
+ */
+GLuint resolve_framebuffer(State& state, const std::vector<GlTexture*>& resolves);
+
 class GlCommandList final : public gpu::ICommandList {
 public:
     explicit GlCommandList(State& state);
@@ -161,23 +187,9 @@ public:
                   uint32_t x, uint32_t y = 1, uint32_t z = 1) override;
 
 private:
-    /** @brief Textures of one render pass, cast to their GL type. */
-    struct PassTargets {
-        std::vector<GlTexture*> colors;
-        std::vector<GlTexture*> resolves;
-        GlTexture* depth = nullptr;
-
-        /** @brief The texture whose size and sample count every target must match. */
-        const gpu::TextureDesc& reference() const { return colors.empty() ? depth->desc() : colors.front()->desc(); }
-    };
-
     /** @brief Throws if the list is closed; makes the device context current if a caller switched away. */
     void ensure_current() const;
 
-    static PassTargets cast_targets(const gpu::RenderPassDesc& pass);
-    static void validate_pass_targets(const PassTargets& targets);
-    GLuint pass_framebuffer(const std::vector<GlTexture*>& colors, const GlTexture* depth);
-    GLuint resolve_framebuffer();
     void resolve();
 
     State& m_state;

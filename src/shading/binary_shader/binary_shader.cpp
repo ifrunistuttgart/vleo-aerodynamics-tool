@@ -70,7 +70,8 @@ int BinaryShader::set_vertices(std::span<const float> vertices, std::span<const 
 
     // Depth only: visibility is marked in the SSBO, so no colour attachment is needed.
     // The sample count within the driver's limit can still be too much memory for
-    // num_pixel^2 * samples * 4 bytes, so halve it until the allocation succeeds.
+    // num_pixel^2 * samples * 4 bytes, or the framebuffer can be incomplete, so halve it until the
+    // allocation succeeds and the target can be rendered into.
     for (;;) {
         SPDLOG_DEBUG("Binary shading: {}x{} px, {} sample(s), {:.0f} MB depth buffer", NUM_PIXEL, NUM_PIXEL,
                      m_num_msaa_samples,
@@ -83,6 +84,10 @@ int BinaryShader::set_vertices(std::span<const float> vertices, std::span<const 
             depth_desc.samples = m_num_msaa_samples;
             depth_desc.usage = gpu::DepthTarget;
             m_depth_target = m_device.create_texture(depth_desc);
+            // Allocation is not enough: the driver can still reject this sample count as a target.
+            gpu::RenderPassDesc pass;
+            pass.depth = m_depth_target.get();
+            m_device.check_render_targets(pass);
             break;
         } catch (const gpu::OutOfMemory&) {
             m_depth_target.reset();

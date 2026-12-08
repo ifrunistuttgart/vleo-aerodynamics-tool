@@ -171,7 +171,11 @@ struct RenderPassDesc {
 class ICommandList {
 public:
     virtual ~ICommandList() = default;
-    /** @brief Starts a render pass and clears its targets; the viewport is the full target. */
+    /**
+     * @brief Starts a render pass and clears its targets; the viewport is the full target.
+     * @throws std::invalid_argument for an inconsistent description.
+     * @throws OutOfMemory if the targets cannot be rendered into (see IDevice::check_render_targets).
+     */
     virtual void begin_render_pass(const RenderPassDesc&) = 0;
     /** @brief Makes a pipeline current for the following draws. */
     virtual void bind_pipeline(IGraphicsPipeline&) = 0;
@@ -243,6 +247,18 @@ public:
     virtual std::unique_ptr<IGraphicsPipeline> create_pipeline(const GraphicsPipelineDesc&) = 0;
     /** @brief Compiles a compute pipeline. @throws ShaderError with the compiler log. */
     virtual std::unique_ptr<IComputePipeline> create_pipeline(const ComputePipelineDesc&) = 0;
+    /**
+     * @brief Checks that the backend can render into this combination of targets.
+     *
+     * Lets callers that fall back to fewer samples find out at set-up time, not at the first
+     * draw, that a sample count is unusable. Does no upload or readback and may be called
+     * while a command list is open; the clear values of `pass` are ignored.
+     * @throws OutOfMemory if the backend cannot render into this combination of colour, depth
+     * and resolve targets (unsupported or unallocatable, e.g. an incomplete framebuffer).
+     * @throws std::invalid_argument for an inconsistent description (same validation as
+     * ICommandList::begin_render_pass).
+     */
+    virtual void check_render_targets(const RenderPassDesc& pass) = 0;
     /** @brief Starts a command list; it is open until submit_and_wait() or its destruction. */
     virtual std::unique_ptr<ICommandList> begin() = 0;
     /** @brief Runs a command list, waits for it and closes it; a no-op where commands run immediately (OpenGL). */

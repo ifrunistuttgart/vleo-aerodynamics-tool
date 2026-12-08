@@ -157,6 +157,27 @@ std::unique_ptr<gpu::IComputePipeline> GlDevice::create_pipeline(const gpu::Comp
     return std::make_unique<GlComputePipeline>(*m_state, desc);
 }
 
+void GlDevice::check_render_targets(const gpu::RenderPassDesc& pass) {
+    ScopedCurrentContext scope(m_state->context);
+    detail::PassTargets targets = detail::prepare_pass(pass);
+    GLint previous_draw = 0;
+    GLint previous_read = 0;
+    GLCall(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previous_draw));
+    GLCall(glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous_read));
+    try {
+        detail::pass_framebuffer(*m_state, targets);
+        if (!targets.resolves.empty()) {
+            detail::resolve_framebuffer(*m_state, targets.resolves);
+        }
+    } catch (...) {
+        GLCall(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previous_draw)));
+        GLCall(glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previous_read)));
+        throw;
+    }
+    GLCall(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previous_draw)));
+    GLCall(glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previous_read)));
+}
+
 std::unique_ptr<gpu::ICommandList> GlDevice::begin() { return std::make_unique<GlCommandList>(*m_state); }
 
 void GlDevice::submit_and_wait(gpu::ICommandList& commands) {

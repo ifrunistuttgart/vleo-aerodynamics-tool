@@ -8,10 +8,10 @@ GLenum to_gl_depth_func(gpu::CompareOp op) { return op == gpu::CompareOp::Less ?
 
 GLenum to_gl_topology(gpu::Topology topology) { return topology == gpu::Topology::Points ? GL_POINTS : GL_TRIANGLES; }
 
-/** @brief Throws std::invalid_argument("GlCommandList::begin_render_pass: " + message) unless `condition` holds. */
+/** @brief Throws std::invalid_argument("invalid render pass: " + message) unless `condition` holds. */
 void require_pass(bool condition, const char* message) {
     if (!condition) {
-        throw std::invalid_argument(std::string("GlCommandList::begin_render_pass: ") + message);
+        throw std::invalid_argument(std::string("GlDevice: invalid render pass: ") + message);
     }
 }
 
@@ -90,7 +90,7 @@ void GlCommandList::ensure_current() const {
     }
 }
 
-GlCommandList::PassTargets GlCommandList::cast_targets(const gpu::RenderPassDesc& pass) {
+static PassTargets cast_targets(const gpu::RenderPassDesc& pass) {
     PassTargets targets;
     targets.colors.reserve(pass.color.size());
     for (gpu::ITexture* texture : pass.color) {
@@ -108,7 +108,7 @@ GlCommandList::PassTargets GlCommandList::cast_targets(const gpu::RenderPassDesc
     return targets;
 }
 
-void GlCommandList::validate_pass_targets(const PassTargets& targets) {
+static void validate_pass_targets(const PassTargets& targets) {
     const gpu::TextureDesc& reference = targets.reference();
     for (const GlTexture* color : targets.colors) {
         require_pass(color->color() != nullptr && color->desc().width == reference.width &&
@@ -128,20 +128,24 @@ void GlCommandList::validate_pass_targets(const PassTargets& targets) {
     }
 }
 
+PassTargets prepare_pass(const gpu::RenderPassDesc& pass) {
+    require_pass(!pass.color.empty() || pass.depth != nullptr, "no render target");
+    require_pass(pass.resolve.empty() || pass.resolve.size() == pass.color.size(),
+                 "one resolve target per colour target");
+    PassTargets targets = cast_targets(pass);
+    validate_pass_targets(targets);
+    return targets;
+}
+
 void GlCommandList::begin_render_pass(const gpu::RenderPassDesc& pass) {
     if (m_in_pass) {
         throw std::logic_error("GlCommandList::begin_render_pass: a render pass is already active");
     }
-    require_pass(!pass.color.empty() || pass.depth != nullptr, "no render target");
-    require_pass(pass.resolve.empty() || pass.resolve.size() == pass.color.size(),
-                 "one resolve target per colour target");
-
     ensure_current();
-    PassTargets targets = cast_targets(pass);
-    validate_pass_targets(targets);
+    PassTargets targets = prepare_pass(pass);
 
     const gpu::TextureDesc& reference = targets.reference();
-    const GLuint fbo = pass_framebuffer(targets.colors, targets.depth);
+    const GLuint fbo = pass_framebuffer(m_state, targets);
     GLCall(glBindFramebuffer(GL_FRAMEBUFFER, fbo));
     GLCall(glViewport(0, 0, static_cast<GLsizei>(reference.width), static_cast<GLsizei>(reference.height)));
     GLCall(glDepthMask(GL_TRUE)); // glClear honours the depth write mask
@@ -261,7 +265,9 @@ void GlCommandList::dispatch(gpu::IComputePipeline& pipeline, const gpu::Binding
 }
 
 /** @brief The cached framebuffer of an attachment set; a context must be current. */
-GLuint GlCommandList::pass_framebuffer(const std::vector<GlTexture*>& colors, const GlTexture* depth) {
+GLuint pass_framebuffer(State& state, const PassTargets& targets) {
+    const std::vector<GlTexture*>& colors = targets.colors;
+    const GlTexture* depth = targets.depth;
     std::vector<uint64_t> ids;
     ids.reserve(colors.size() + 1);
     for (const GlTexture* color : colors) {
@@ -269,7 +275,7 @@ GLuint GlCommandList::pass_framebuffer(const std::vector<GlTexture*>& colors, co
     }
     ids.push_back(depth != nullptr ? depth->serial() : 0);
     const State::FboKey key{State::k_pass_fbo, ids};
-    if (auto it = m_state.fbo_cache.find(key); it != m_state.fbo_cache.end()) {
+    if (auto it = state.fbo_cache.find(key); it != state.fbo_cache.end()) {
         return it->second;
     }
 
@@ -297,38 +303,45 @@ GLuint GlCommandList::pass_framebuffer(const std::vector<GlTexture*>& colors, co
     if (status != GL_FRAMEBUFFER_COMPLETE) {
         GLCall(glBindFramebuffer(GL_FRAMEBUFFER, 0));
         GLCall(glDeleteFramebuffers(1, &fbo));
-        throw std::runtime_error("GlCommandList::begin_render_pass: the framebuffer is incomplete (status " +
-                                 std::to_string(status) + ")");
+        throw gpu::OutOfMemory("GlDevice: the render-target framebuffer is incomplete (status " +
+                               std::to_string(status) + ")");
     }
-    m_state.fbo_cache.emplace(key, fbo);
+    state.fbo_cache.emplace(key, fbo);
     return fbo;
 }
 
 /** @brief The cached framebuffer holding the resolve targets as attachments 0..n-1. */
-GLuint GlCommandList::resolve_framebuffer() {
+GLuint resolve_framebuffer(State& state, const std::vector<GlTexture*>& resolves) {
     std::vector<uint64_t> ids;
-    ids.reserve(m_resolves.size());
-    for (const GlTexture* resolve : m_resolves) {
+    ids.reserve(resolves.size());
+    for (const GlTexture* resolve : resolves) {
         ids.push_back(resolve->serial());
     }
     const State::FboKey key{State::k_resolve_fbo, ids};
-    if (auto it = m_state.fbo_cache.find(key); it != m_state.fbo_cache.end()) {
+    if (auto it = state.fbo_cache.find(key); it != state.fbo_cache.end()) {
         return it->second;
     }
     GLuint fbo = 0;
     GLCall(glGenFramebuffers(1, &fbo));
     GLCall(glBindFramebuffer(GL_FRAMEBUFFER, fbo));
-    for (size_t i = 0; i < m_resolves.size(); ++i) {
+    for (size_t i = 0; i < resolves.size(); ++i) {
         GLCall(glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(i), GL_TEXTURE_2D,
-                                      m_resolves[i]->color()->get_texture_id(), 0));
+                                      resolves[i]->color()->get_texture_id(), 0));
     }
-    m_state.fbo_cache.emplace(key, fbo);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        GLCall(glBindFramebuffer(GL_FRAMEBUFFER, 0));
+        GLCall(glDeleteFramebuffers(1, &fbo));
+        throw gpu::OutOfMemory("GlDevice: the resolve framebuffer is incomplete (status " + std::to_string(status) +
+                               ")");
+    }
+    state.fbo_cache.emplace(key, fbo);
     return fbo;
 }
 
 /** @brief Blits colour attachment i of the pass into resolve target i (read/draw buffer i, GL_NEAREST). */
 void GlCommandList::resolve() {
-    const GLuint resolve_fbo = resolve_framebuffer();
+    const GLuint resolve_fbo = resolve_framebuffer(m_state, m_resolves);
     const gpu::TextureDesc& desc = m_colors.front()->desc();
     const auto width = static_cast<GLint>(desc.width);
     const auto height = static_cast<GLint>(desc.height);

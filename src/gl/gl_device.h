@@ -60,6 +60,12 @@ public:
     std::unique_ptr<gpu::IGraphicsPipeline> create_pipeline(const gpu::GraphicsPipelineDesc& desc) override;
     /** @brief Prepends the GL preamble to the body; compile and link errors become gpu::ShaderError. */
     std::unique_ptr<gpu::IComputePipeline> create_pipeline(const gpu::ComputePipelineDesc& desc) override;
+    /**
+     * @brief Builds (and caches) the pass framebuffer, and the resolve framebuffer if resolve targets are
+     * given, and checks glCheckFramebufferStatus; an incomplete one throws gpu::OutOfMemory with the status.
+     * Allowed while a command list is open (the framebuffer bindings are restored).
+     */
+    void check_render_targets(const gpu::RenderPassDesc& pass) override;
     std::unique_ptr<gpu::ICommandList> begin() override;
     /** @brief Closes the list; commands already ran. */
     void submit_and_wait(gpu::ICommandList& commands) override;

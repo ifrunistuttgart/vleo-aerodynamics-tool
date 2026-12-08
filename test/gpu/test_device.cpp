@@ -530,6 +530,81 @@ TEST_P(DeviceTest, RenderPassRejectsNullTargets) {
     EXPECT_THROW(commands->begin_render_pass(null_resolve), std::invalid_argument);
 }
 
+TEST_P(DeviceTest, CheckRenderTargetsAcceptsTheConfigurationsOfTheAlgorithms) {
+    // Depth only (BinaryShader, CoP).
+    for (const uint32_t samples : {1u, 4u}) {
+        if (!supports_msaa(*device, samples)) {
+            continue;
+        }
+        auto depth = depth_target(16, 16, samples);
+        RenderPassDesc depth_only;
+        depth_only.depth = depth.get();
+        EXPECT_NO_THROW(device->check_render_targets(depth_only)) << samples << " samples";
+    }
+    // Colour targets and depth, with and without resolve (pixel path).
+    for (const uint32_t samples : {1u, 4u}) {
+        if (!supports_msaa(*device, samples)) {
+            continue;
+        }
+        auto color0 = color_target(16, 16, samples);
+        auto color1 = color_target(16, 16, samples);
+        auto depth = depth_target(16, 16, samples);
+        RenderPassDesc pass;
+        pass.color = {color0.get(), color1.get()};
+        pass.depth = depth.get();
+        EXPECT_NO_THROW(device->check_render_targets(pass)) << samples << " samples";
+        if (samples > 1) {
+            auto resolve0 = color_target(16, 16);
+            auto resolve1 = color_target(16, 16);
+            pass.resolve = {resolve0.get(), resolve1.get()};
+            EXPECT_NO_THROW(device->check_render_targets(pass)) << samples << " samples with resolve";
+            EXPECT_NO_THROW(device->check_render_targets(pass)) << "second (cached) call";
+        }
+    }
+}
+
+TEST_P(DeviceTest, CheckRenderTargetsRejectsInconsistentDescriptions) {
+    auto color = color_target(16, 16);
+    auto small_color = color_target(8, 8);
+    auto depth = depth_target(16, 16);
+    auto small_depth = depth_target(8, 8);
+
+    RenderPassDesc sizes;
+    sizes.color = {color.get(), small_color.get()};
+    sizes.depth = depth.get();
+    EXPECT_THROW(device->check_render_targets(sizes), std::invalid_argument);
+
+    RenderPassDesc depth_size;
+    depth_size.color = {color.get()};
+    depth_size.depth = small_depth.get();
+    EXPECT_THROW(device->check_render_targets(depth_size), std::invalid_argument);
+
+    RenderPassDesc nothing;
+    EXPECT_THROW(device->check_render_targets(nothing), std::invalid_argument);
+
+    RenderPassDesc null_color;
+    null_color.color = {color.get(), nullptr};
+    EXPECT_THROW(device->check_render_targets(null_color), std::invalid_argument);
+
+    RenderPassDesc resolve_count;
+    resolve_count.color = {color.get()};
+    resolve_count.resolve = {small_color.get(), small_color.get()};
+    EXPECT_THROW(device->check_render_targets(resolve_count), std::invalid_argument);
+}
+
+TEST_P(DeviceTest, CheckRenderTargetsIsAllowedWhileACommandListIsOpen) {
+    auto color = color_target(16, 16);
+    auto depth = depth_target(16, 16);
+    RenderPassDesc pass;
+    pass.color = {color.get()};
+    pass.depth = depth.get();
+    auto commands = device->begin();
+    commands->begin_render_pass(pass);
+    EXPECT_NO_THROW(device->check_render_targets(pass));
+    commands->end_render_pass();
+    device->submit_and_wait(*commands);
+}
+
 TEST_P(DeviceTest, BrokenShadersThrowShaderError) {
     EXPECT_THROW(device->create_pipeline(ComputePipelineDesc{"this is not glsl", 0}), ShaderError);
 
