@@ -7,7 +7,7 @@ target_link_libraries(
     PRIVATE GTest::gtest_main Vat::gsi_models Vat::projected_area Vat::core
 )
 
-# The GPU half of every model against its C++ half; needs an OpenGL 4.3 context.
+# The GPU half of every model against its C++ half; runs on the default GPU backend.
 add_executable(gsi_glsl_test test_glsl_matches_cpp.cpp)
 target_link_libraries(
     gsi_glsl_test
@@ -16,7 +16,7 @@ target_link_libraries(
         Vat::gsi_models
         Vat::projected_area
         Vat::core
-        Vat::gl
+        Vat::gpu_runtime
         Vat::loads
 )
 

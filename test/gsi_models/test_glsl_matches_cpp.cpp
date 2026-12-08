@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include <cmath>
+#include <array>
+#include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -12,14 +14,9 @@
 #include <vector>
 #include <glm/glm.hpp>
 
-#include "compute_shader.h"
-#include "gl_helpers.h"
-#include "glfw_opengl_context.h"
-#include "glsl_preamble.h"
+#include "device.h"
+#include "device_factory.h"
 #include "gsi_parameter_block.h"
-#include "uniform_buffer.h"
-#include "memory_barrier.h"
-#include "shader_storage_buffer.h"
 #include "cook.h"
 #include "maxwell.h"
 #include "newton.h"
@@ -33,9 +30,6 @@
 using namespace vat;
 using namespace vat::gsi_models;
 using vat::projected_area::ProjectedArea;
-// The GLCall macro names these unqualified.
-using vat::gl::GLClearError;
-using vat::gl::GLLogCall;
 
 // Every GSI model has two implementations of the same formula: force_per_area() in
 // C++, used per triangle, and gsi_force_per_projected_area() in GLSL, used per pixel.
@@ -101,35 +95,38 @@ std::vector<Sample> make_samples(std::mt19937& rng) {
     return samples;
 }
 
-std::vector<glm::vec4> run_glsl(const IGSIModel& model, const AeroConditions& aero,
+std::vector<glm::vec4> run_glsl(gpu::IDevice& device, const IGSIModel& model, const AeroConditions& aero,
                                 const std::vector<Sample>& samples) {
     const loads::GsiParameterBlock block(model.glsl_uniforms(aero));
-    gl::ComputeShader shader(gl::with_glsl_preamble(std::string(HARNESS_HEADER) + block.declaration() +
-                                                    model.glsl_force_per_projected_area() + HARNESS_MAIN));
+    const auto pipeline = device.create_pipeline(gpu::ComputePipelineDesc{
+        std::string(HARNESS_HEADER) + block.declaration() + model.glsl_force_per_projected_area() + HARNESS_MAIN});
 
-    const gl::ShaderStorageBuffer input(std::as_bytes(std::span<const Sample>(samples)), gl::BufferUsage::StaticDraw);
-    const gl::ShaderStorageBuffer output(samples.size() * sizeof(glm::vec4), gl::BufferUsage::DynamicRead);
-    input.bind_base(0);
-    output.bind_base(1);
-
-    shader.bind();
-    const gl::UniformBuffer harness_block(16);
-    harness_block.upload_value(MIN_COS_DELTA);
-    harness_block.bind_base(3);
-    std::optional<gl::UniformBuffer> gsi_buffer;
+    const auto input = device.create_buffer({samples.size() * sizeof(Sample), gpu::BufferUsage::Storage},
+                                            std::as_bytes(std::span<const Sample>(samples)));
+    const auto output = device.create_buffer({samples.size() * sizeof(glm::vec4), gpu::BufferUsage::Storage, true});
+    const std::array<float, 4> harness_data{MIN_COS_DELTA, 0.0f, 0.0f, 0.0f};
+    const auto harness_block = device.create_buffer({sizeof(harness_data), gpu::BufferUsage::Uniform},
+                                                    std::as_bytes(std::span<const float>(harness_data)));
+    std::unique_ptr<gpu::IBuffer> gsi_buffer;
+    gpu::Bindings bindings;
+    bindings.storage_buffers = {{0, input.get()}, {1, output.get()}};
+    bindings.uniform_buffers = {{3, harness_block.get()}};
     if (!block.empty()) {
-        gsi_buffer.emplace(std::span<const std::byte>(block.pack(model.glsl_uniforms(aero))));
-        gsi_buffer->bind_base(loads::GsiParameterBlock::binding);
+        const std::vector<std::byte> packed = block.pack(model.glsl_uniforms(aero));
+        gsi_buffer = device.create_buffer({packed.size(), gpu::BufferUsage::Uniform}, packed);
+        bindings.uniform_buffers.emplace_back(loads::GsiParameterBlock::binding, gsi_buffer.get());
     }
-    shader.dispatch(static_cast<unsigned int>((samples.size() + 63) / 64));
-    gl::memory_barrier(gl::Barrier::BufferUpdate);
+
+    {
+        const auto commands = device.begin();
+        commands->dispatch(*pipeline, bindings, {}, static_cast<uint32_t>((samples.size() + 63) / 64));
+        device.submit_and_wait(*commands);
+    }
 
     std::vector<glm::vec4> results(samples.size());
-    output.read_back(std::span<glm::vec4>(results));
-    shader.unbind();
+    device.read_back(*output, std::as_writable_bytes(std::span<glm::vec4>(results)));
     return results;
 }
-
 struct ModelCase {
     std::string name;
     std::function<std::unique_ptr<IGSIModel>()> make;
@@ -140,12 +137,12 @@ struct ModelCase {
 
 class GlslMatchesCpp : public ::testing::TestWithParam<ModelCase> {
 protected:
-    static void SetUpTestSuite() { s_context = std::make_unique<gl::GlfwOpenGLContext>(64, 64, "GLSL harness", false); }
-    static void TearDownTestSuite() { s_context.reset(); }
-    static std::unique_ptr<gl::GlfwOpenGLContext> s_context;
+    static void SetUpTestSuite() { s_device = gpu::create_device(); }
+    static void TearDownTestSuite() { s_device.reset(); }
+    static std::unique_ptr<gpu::IDevice> s_device;
 };
 
-std::unique_ptr<gl::GlfwOpenGLContext> GlslMatchesCpp::s_context;
+std::unique_ptr<gpu::IDevice> GlslMatchesCpp::s_device;
 
 } // namespace
 
@@ -154,8 +151,6 @@ TEST_P(GlslMatchesCpp, OnRandomWindwardInputs) {
     if (model->glsl_force_per_projected_area().empty()) {
         GTEST_SKIP() << GetParam().name << " has no GPU implementation yet";
     }
-    s_context->make_current();
-
     std::mt19937 rng(20260924);
     // Atomic oxygen and molecular nitrogen, thin and dense, cold and hot.
     const std::vector<AeroConditions> atmospheres{
@@ -166,7 +161,7 @@ TEST_P(GlslMatchesCpp, OnRandomWindwardInputs) {
 
     for (const AeroConditions& aero : atmospheres) {
         const std::vector<Sample> samples = make_samples(rng);
-        const std::vector<glm::vec4> gpu = run_glsl(*model, aero, samples);
+        const std::vector<glm::vec4> gpu_results = run_glsl(*s_device, *model, aero, samples);
 
         double max_error = 0.0;
         for (size_t i = 0; i < samples.size(); ++i) {
@@ -181,7 +176,7 @@ TEST_P(GlslMatchesCpp, OnRandomWindwardInputs) {
             const double scale = GetParam().dimensionless
                                      ? 1.0
                                      : aero.density__kg_per_m3 * glm::dot(glm::dvec3(v), glm::dvec3(v)) / cos_d;
-            const double error = glm::length(glm::dvec3(gpu[i]) - expected) / scale;
+            const double error = glm::length(glm::dvec3(gpu_results[i]) - expected) / scale;
             max_error = std::max(max_error, error);
             // The C++ side divides a float cos_d (cancellation in dot(n, v) at grazing incidence)
             // by a double one, which costs ~1e-5 relative; looser bound for the unit-scale model.
@@ -198,7 +193,6 @@ TEST_P(GlslMatchesCpp, OnRandomWindwardInputs) {
 // only use erfc(x) and erf(x) as O(1) factors next to other O(1) terms. The fit itself
 // is good to 1.2e-7; float arithmetic adds about one ulp of erfc in [1, 2], 1.2e-7.
 TEST_F(GlslMatchesCpp, ErfcApproximation) {
-    s_context->make_current();
     const char* source = R"GLSL(
 layout(std430, binding = 0) buffer Values { float values[]; };
 void main()
@@ -207,22 +201,24 @@ void main()
     if (i < uint(values.length())) values[i] = vat_erfc(values[i]);
 }
 )GLSL";
-    gl::ComputeShader shader(std::string("#version 430\nlayout(local_size_x = 64) in;\n") + common_glsl::helpers +
-                             source);
+    const auto pipeline = s_device->create_pipeline(
+        gpu::ComputePipelineDesc{std::string("layout(local_size_x = 64) in;\n") + common_glsl::helpers + source});
 
     std::vector<float> x;
     for (float v = -9.0f; v <= 9.0f; v += 1.0f / 512.0f)
         x.push_back(v);
-    std::vector<float> result = x;
+    std::vector<float> result(x.size());
 
-    const gl::ShaderStorageBuffer buffer(std::as_bytes(std::span<const float>(result)), gl::BufferUsage::DynamicRead);
-    buffer.bind_base(0);
-    shader.bind();
-    shader.dispatch(static_cast<unsigned int>((result.size() + 63) / 64));
-    gl::memory_barrier(gl::Barrier::BufferUpdate);
-    buffer.read_back(std::span<float>(result));
-    shader.unbind();
-
+    const auto buffer = s_device->create_buffer({x.size() * sizeof(float), gpu::BufferUsage::Storage, true},
+                                                std::as_bytes(std::span<const float>(x)));
+    gpu::Bindings bindings;
+    bindings.storage_buffers = {{0, buffer.get()}};
+    {
+        const auto commands = s_device->begin();
+        commands->dispatch(*pipeline, bindings, {}, static_cast<uint32_t>((x.size() + 63) / 64));
+        s_device->submit_and_wait(*commands);
+    }
+    s_device->read_back(*buffer, std::as_writable_bytes(std::span<float>(result)));
     double max_absolute = 0.0, max_relative_negative = 0.0;
     for (size_t i = 0; i < x.size(); ++i) {
         const double expected = std::erfc(static_cast<double>(x[i]));
