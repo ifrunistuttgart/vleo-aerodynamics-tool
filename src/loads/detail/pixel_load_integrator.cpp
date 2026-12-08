@@ -6,7 +6,7 @@
 #include <string>
 
 #include "gl_helpers.h"
-#include "glsl_preamble.h"
+#include "pixel_shader_sources.h"
 #include "pixel_load_integrator.h"
 #include "memory_barrier.h"
 #include "shaders/pixel_loads_glsl.h"
@@ -36,17 +36,11 @@ struct alignas(16) PushConstants {
 };
 static_assert(sizeof(PushConstants) == 16, "PushConstants must match the std140 layout of the GLSL block");
 
-std::string integration_shader_source(bool keep_pressure_image) {
-    ShaderSource source(pixel_glsl::integration_shader);
-    source.set("write_pressure", keep_pressure_image ? 1 : 0);
-    return with_glsl_preamble(source.glsl());
-}
-
 } // namespace
 
 PixelLoadIntegrator::PixelLoadIntegrator(unsigned int num_pixel, bool keep_pressure_image)
-    : m_shader(std::make_unique<ComputeShader>(integration_shader_source(keep_pressure_image))), m_num_pixel(num_pixel),
-      m_num_groups((num_pixel + k_tile_size - 1) / k_tile_size),
+    : m_shader(std::make_unique<ComputeShader>(pixel_shader_sources::integration_source_gl(keep_pressure_image))),
+      m_num_pixel(num_pixel), m_num_groups((num_pixel + k_tile_size - 1) / k_tile_size),
       m_partials(2 * static_cast<size_t>(m_num_groups) * m_num_groups),
       m_partials_buffer(m_partials.size() * sizeof(glm::vec4), BufferUsage::DynamicRead),
       m_push_buffer(sizeof(PushConstants)) {

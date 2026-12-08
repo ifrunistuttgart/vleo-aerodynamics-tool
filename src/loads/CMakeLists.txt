@@ -11,6 +11,8 @@ add_library(
     detail/pixel_load_integrator.h
     gsi_parameter_block.cpp
     gsi_parameter_block.h
+    pixel_shader_sources.cpp
+    pixel_shader_sources.h
     Igsi_model.h
     Ishading_pipeline.h
     leeward_classification.h

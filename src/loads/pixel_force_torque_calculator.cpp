@@ -32,9 +32,7 @@
 #include "vertex_buffer.h"
 #include "vertex_buffer_layout.h"
 #include "pixel_load_integrator.h"
-
-// embedded shader headers
-#include "shaders/pixel_loads_glsl.h"
+#include "pixel_shader_sources.h"
 
 namespace vat::loads {
 
@@ -134,30 +132,6 @@ static_assert(sizeof(FrameBlock) == 96, "FrameBlock must match the std140 layout
 static_assert(offsetof(FrameBlock, v_rel) == 64 && offsetof(FrameBlock, surface_temp) == 76);
 static_assert(offsetof(FrameBlock, min_cos_delta) == 80 && offsetof(FrameBlock, edge_on_threshold) == 84);
 
-/** @brief A float as a GLSL literal that parses back to the same value (finite values only). */
-std::string glsl_float_literal(float value) {
-    char text[32];
-    std::snprintf(text, sizeof(text), "%.9g", static_cast<double>(value));
-    std::string literal = text;
-    if (literal.find_first_of(".eE") == std::string::npos) {
-        literal += ".0";
-    }
-    return literal;
-}
-
-/**
- * @brief The GLSL declaration of the constant array u_sample_offsets (one vec2 per sample).
- * @param offsets Sample positions relative to the pixel centre, in pixels.
- */
-std::string sample_offsets_declaration(const std::vector<glm::vec2>& offsets) {
-    std::string declaration = "const vec2 u_sample_offsets[VAT_MSAA_SAMPLES] = vec2[](";
-    for (size_t s = 0; s < offsets.size(); ++s) {
-        declaration += (s == 0 ? "" : ", ");
-        declaration += "vec2(" + glsl_float_literal(offsets[s].x) + ", " + glsl_float_literal(offsets[s].y) + ")";
-    }
-    return declaration + ");";
-}
-
 } // namespace
 
 PixelForceTorqueCalculator::PixelForceTorqueCalculator(IGeometryShadingData& geometry, IGSIModel& gsi_model,
@@ -236,18 +210,14 @@ PixelForceTorqueCalculator::PixelForceTorqueCalculator(IGeometryShadingData& geo
             offsets[s] = glm::vec2(position[0], position[1]) - 0.5f;
         }
         m_gpu->g_buffer->unbind();
-        sample_offsets = sample_offsets_declaration(offsets);
+        sample_offsets = pixel_shader_sources::sample_offsets_declaration(offsets);
     }
     // The model's parameters live in a generated uniform block that precedes its source.
     m_gpu->gsi_block = std::make_unique<GsiParameterBlock>(m_gsi_model.glsl_uniforms(AeroConditions{}));
-    ShaderSource fragment(pixel_glsl::g_buffer_fragment_shader);
-    fragment.set("num_msaa_samples", m_num_msaa_samples)
-        .set("write_pressure", m_keep_pressure_image ? 1 : 0)
-        .set("sample_offsets", sample_offsets)
-        .set("gsi_model", m_gpu->gsi_block->declaration() + gsi_glsl);
-    m_gpu->g_buffer_shader =
-        std::make_unique<Shader>(with_glsl_preamble(ShaderSource(pixel_glsl::g_buffer_vertex_shader).glsl()),
-                                 with_glsl_preamble(fragment.glsl()));
+    m_gpu->g_buffer_shader = std::make_unique<Shader>(
+        pixel_shader_sources::g_buffer_vertex_source_gl(),
+        pixel_shader_sources::g_buffer_fragment_source_gl(m_num_msaa_samples, m_keep_pressure_image, sample_offsets,
+                                                          m_gpu->gsi_block->declaration() + gsi_glsl));
     m_gpu->g_buffer_shader->unbind();
     m_gpu->frame_buffer = std::make_unique<UniformBuffer>(sizeof(FrameBlock));
     m_gpu->push_buffer = std::make_unique<UniformBuffer>(sizeof(PushConstants));

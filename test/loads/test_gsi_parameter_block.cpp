@@ -62,12 +62,12 @@ TEST(GsiParameterBlockTest, FiveMembersRoundUpTo32Bytes) {
 
 TEST(GsiParameterBlockTest, MismatchThrows) {
     const GsiParameterBlock block({{"u_gsi_a", 1.0f}, {"u_gsi_b", 2}});
-    EXPECT_THROW((void)block.pack({{"u_gsi_a", 1.0f}}), std::logic_error);                        // count
+    EXPECT_THROW((void)block.pack({{"u_gsi_a", 1.0f}}), std::logic_error); // count
     EXPECT_THROW((void)block.pack({{"u_gsi_a", 1.0f}, {"u_gsi_b", 2}, {"x", 1}}), std::logic_error);
-    EXPECT_THROW((void)block.pack({{"u_gsi_a", 1.0f}, {"u_gsi_c", 2}}), std::logic_error);        // name
-    EXPECT_THROW((void)block.pack({{"u_gsi_b", 2}, {"u_gsi_a", 1.0f}}), std::logic_error);        // order
-    EXPECT_THROW((void)block.pack({{"u_gsi_a", 1}, {"u_gsi_b", 2}}), std::logic_error);           // type
-    EXPECT_THROW((void)block.pack({{"u_gsi_a", 1.0f}, {"u_gsi_b", 2.0f}}), std::logic_error);     // type
+    EXPECT_THROW((void)block.pack({{"u_gsi_a", 1.0f}, {"u_gsi_c", 2}}), std::logic_error);    // name
+    EXPECT_THROW((void)block.pack({{"u_gsi_b", 2}, {"u_gsi_a", 1.0f}}), std::logic_error);    // order
+    EXPECT_THROW((void)block.pack({{"u_gsi_a", 1}, {"u_gsi_b", 2}}), std::logic_error);       // type
+    EXPECT_THROW((void)block.pack({{"u_gsi_a", 1.0f}, {"u_gsi_b", 2.0f}}), std::logic_error); // type
     EXPECT_NO_THROW((void)block.pack({{"u_gsi_a", 9.0f}, {"u_gsi_b", 9}}));
 }
 
