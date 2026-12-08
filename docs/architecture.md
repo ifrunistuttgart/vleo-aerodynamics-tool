@@ -36,7 +36,14 @@ classDiagram
         +shade(v_rel_hat)
     }
     class ShadingPipeline
-    class GlfwOpenGLContext
+    class IDevice {
+        <<interface>>
+        +create_buffer()
+        +create_texture()
+        +create_pipeline()
+        +submit_and_wait()
+    }
+    class GlDevice
 
     class IShadingAlgorithm {
         <<interface>>
@@ -98,7 +105,9 @@ classDiagram
 
     IProjectedArea <|.. PixelProjectedArea
 
-    ShadingPipeline *-- GlfwOpenGLContext : owns
+    IDevice <|.. GlDevice
+
+    ShadingPipeline *-- IDevice : owns
     ShadingPipeline *-- IShadingAlgorithm : owns
     ShadingPipeline o-- IGeometryShadingData : ref
 
@@ -106,7 +115,7 @@ classDiagram
     HybridForceTorqueCalculator o-- IShadingPipeline : ref
     HybridForceTorqueCalculator o-- IGSIModel : ref
 
-    PixelForceTorqueCalculator *-- GlfwOpenGLContext : owns
+    PixelForceTorqueCalculator *-- IDevice : owns
     PixelForceTorqueCalculator *-- PixelLoadIntegrator : owns
     PixelForceTorqueCalculator o-- IGeometryShadingData : ref
     PixelForceTorqueCalculator o-- IGSIModel : ref
@@ -135,8 +144,8 @@ writes a per-mesh model matrix; it never touches vertex data.
 
 **`IShadingPipeline`** ([loads/Ishading_pipeline.h](../src/loads/Ishading_pipeline.h))
 answers one question: given a flow direction, which fraction of each triangle is exposed?
-`ShadingPipeline` implements it by owning a hidden GLFW window for the OpenGL context and
-delegating the actual rendering to an `IShadingAlgorithm`.
+`ShadingPipeline` implements it by owning a `gpu::IDevice` (created by `gpu::create_device()`
+for the default backend) and delegating the actual rendering to an `IShadingAlgorithm`.
 
 **`IGSIModel`** ([loads/Igsi_model.h](../src/loads/Igsi_model.h))
 computes force and torque for a *single* triangle from its area, normal, centroid, the
@@ -186,7 +195,7 @@ loop. In MATLAB: `Hyperthermal=true` at construction, or the `Hyperthermal` prop
 
 `PixelForceTorqueCalculator` ([pixel_force_torque_calculator.cpp](../src/loads/pixel_force_torque_calculator.cpp))
 does not ask which triangles are visible, it integrates the load over the visible *surface*.
-It owns its own hidden OpenGL context and needs no shading pipeline.
+It owns its own `gpu::IDevice` and needs no shading pipeline.
 
 1. **G-buffer pass.** The same orthographic camera along the flow as the shading algorithms
    (`gpu::make_flow_camera`) renders the front-most surface. Its fragment shader, assembled from
@@ -217,8 +226,8 @@ many samples per pixel. The fragment shader still runs once per pixel and triang
 sample, and MSAA stores its result in every sample the triangle covers and wins the depth test
 in. `r` is taken at the mean of the covered samples (`gl_SampleMaskIn`); `r` is affine across a
 triangle and `r x f` linear in it, so that is the torque of shading every sample.
-`glBlitFramebuffer` then resolves the G-buffer into a single-sample copy
-(`gl::FrameBuffer::resolve_color_into`), which averages the samples of each pixel, uncovered ones
+The device then resolves the G-buffer into a single-sample copy
+(`RenderPassDesc::resolve`; `glBlitFramebuffer` on OpenGL), which averages the samples of each pixel, uncovered ones
 (cleared to 0) included, and the integration pass reads that copy unchanged:
 
 - the coverage `c` (resolved `w`, 1 or 0 without anti-aliasing) means a pixel a silhouette or
@@ -305,9 +314,38 @@ never by relative path. `core` is header-only (INTERFACE). The subdirectories un
 `gsi_models/` and `projected_area/` define no targets of their own; they belong to the parent
 target.
 
-`loads` links `gl` PRIVATE: no public `loads` header exposes an OpenGL type (the pixel
-calculator keeps its GL state behind a pimpl), so the GSI models, which link `loads` for
-`IGSIModel`, do not compile against the GL wrappers.
+`shading` and `loads` link `Vat::gpu` (PUBLIC, the interfaces) and `Vat::gpu_runtime`
+(PRIVATE, `create_device()`); they never link `gl`. `Vat::gl` is linked only by `gpu_runtime`
+(PRIVATE) and by the backend's own tests. No public header exposes an OpenGL type, so the GSI
+models, which link `loads` for `IGSIModel`, do not compile against any graphics API.
+
+**Include boundary.** Only `src/gl/` (and a future `src/vk/`) and `test/gl/` may include
+`<GL/...>`, `<GLFW/...>`, `glew.h` or `<vulkan...>` headers, and may link OpenGL, GLFW or GLEW;
+everything else gets the GPU through `Vat::gpu`. The `include-boundary` prek hook enforces it
+(see [LINTING.md](../LINTING.md)).
+
+## The GPU layer
+
+`vat::gpu` (`src/gpu/`) is what shading, the pixel path and the projected area talk to. It
+holds `IDevice` and the resources it creates (`IBuffer`, `ITexture`, pipelines, `ICommandList`),
+plain descriptors (`BufferDesc`, `TextureDesc`, `RenderPassDesc`, `Bindings`, ...) and
+`Backend`. The pipelines record work as a command list and `submit_and_wait` runs it.
+
+- **Backends.** `gl::GlDevice` (`src/gl/`) implements `IDevice` on a hidden GLFW/OpenGL
+  context that it owns, so no other component creates a GLFW window. It is the only backend
+  at present.
+- **Selection.** `gpu_runtime` is the one target that knows which backends were compiled in
+  (`VAT_ENABLE_OPENGL`, `VAT_ENABLE_VULKAN`): `create_device(backend = default)` builds the
+  device and `available_backends()` lists them. The default is set with
+  `set_default_backend()`, else the environment variable `VAT_GPU_BACKEND`, else OpenGL;
+  `parse_backend()` and `to_string()` convert names. MATLAB exposes it as
+  `vat.setBackend` / `vat.getBackend`.
+- **Shaders.** Shaders are written once as backend-neutral `gpu::ShaderSource` templates with
+  no `#version` line. The backend prepends its preamble (for OpenGL `#version 430 core`,
+  `#define VAT_GL 1` and the `VAT_PUSH` macro) and the per-frame data and per-draw push
+  constants are declared as blocks (`Frame` at binding 1, `PushConstants` through `VAT_PUSH`),
+  so the same GLSL can later be compiled for Vulkan. `test/gpu` compiles every shader for
+  both targets without a GPU.
 
 ## Namespaces
 
@@ -325,7 +363,7 @@ module gets a nested namespace named after its folder and CMake target:
 | `vat::remeshing` | `remesh`, `predict_remesh`, `RemeshOptions`, `RemeshReport`; CGAL stays inside the module |
 | `vat::visualization` | `show_shading`, `show_meshes`, `show_hinges` |
 | `vat::gpu` | backend-neutral GPU layer (`IDevice` and friends, `Backend` selection, `create_device`), `ShaderSource` and `make_flow_camera`, the orthographic camera along the flow every GPU path uses |
-| `vat::gl` | the OpenGL wrappers — `Shader`, `ComputeShader`, `VertexArray`, `VertexBuffer`, `FrameBuffer`, … — and `ScopedCurrentContext`, which makes a context current and restores the previous one |
+| `vat::gl` | the OpenGL backend: `GlDevice` and the wrappers it is built from — `Shader`, `ComputeShader`, `VertexArray`, `VertexBuffer`, `FrameBuffer`, … — and `ScopedCurrentContext`, which makes a context current and restores the previous one; used only by `gpu_runtime` and the backend's tests |
 
 One deliberate exception to "namespace == folder":
 
@@ -336,12 +374,8 @@ One deliberate exception to "namespace == folder":
 
 `gl` is a module in its own right, at `src/gl/`, not a part of shading. Its wrappers carry
 generic names — `Shader`, `VertexBuffer` and `FrameBuffer` would collide with any other
-renderer linked into the same program — which is what the namespace is for. Shading is
-simply its first consumer; anything else that moves work onto the GPU links `gl` the same
-way, without depending on shading.
-
-`.cpp` files inside `vat::shading` open with a TU-local `using namespace gl;` so the OpenGL
-call sites stay readable. That directive never appears in a header.
+renderer linked into the same program — which is what the namespace is for. It is the
+backend behind `gpu::IDevice`; the rest of the toolbox never names a `vat::gl` type.
 
 The embedded GLSL sources get one namespace per backend — `vat::shading::binary_glsl`,
 `vat::shading::cop_glsl`, `vat::loads::pixel_glsl`, and one per GSI model

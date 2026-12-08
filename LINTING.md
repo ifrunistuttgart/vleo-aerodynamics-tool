@@ -11,6 +11,7 @@ pinned in `pixi.lock`, so everyone gets the same output.
 | MATLAB | MISS_HIT `mh_style` | [`miss_hit.cfg`](miss_hit.cfg) | formatter |
 | C/C++ | clang-tidy | [`.clang-tidy`](.clang-tidy) | linter |
 | MATLAB | MATLAB `codeIssues` | none | linter |
+| C/C++ | `include-boundary` (prek `pygrep` hook) | `.pre-commit-config.yaml` | check |
 
 The tools live in three separate pixi environments:
 
@@ -119,9 +120,15 @@ file.
 
 ### Hooks: `.pre-commit-config.yaml`
 
-All three hooks are `local` hooks whose `entry` is `pixi run -e format <tool>`. They use the
+The three formatter hooks are `local` hooks whose `entry` is `pixi run -e format <tool>`. They use the
 pinned versions from `pixi.lock`, not whatever is installed on the machine. prek reads the
 standard pre-commit format, so `pre-commit` works on this file as well.
+
+The fourth hook, `include-boundary`, is a `pygrep` check, not a formatter: it fails on a
+`#include <GL/...>`, `<GLFW/...>`, `<vulkan...>` or `glew.h` in `src/`, `bindings/`,
+`examples/` and `test/`, except in `src/gl/`, `src/vk/` and `test/gl/`. It keeps the graphics
+APIs behind the backend layer (`Vat::gpu`); it fixes nothing, so remove the include or move the
+code into the backend.
 
 ## Known limitations
 

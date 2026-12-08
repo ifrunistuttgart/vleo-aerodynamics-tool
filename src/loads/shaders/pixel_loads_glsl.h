@@ -13,7 +13,7 @@ namespace vat::loads::pixel_glsl {
 // evaluating the model once would not, because the model is nonlinear in the normal.
 // Without MSAA there is nothing to resolve; the coverage is 1 or 0.
 //
-// All stages are gpu::ShaderSource templates without a #version line: gl::with_glsl_preamble()
+// All stages are gpu::ShaderSource templates without a #version line: the backend's device
 // prepends it and defines VAT_PUSH. The fragment shader has the placeholders
 // ${num_msaa_samples} (VAT_MSAA_SAMPLES), ${write_pressure} (VAT_WRITE_PRESSURE, 0 or 1),
 // ${sample_offsets} (the declaration of u_sample_offsets, empty without MSAA) and

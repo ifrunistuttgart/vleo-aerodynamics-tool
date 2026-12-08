@@ -19,6 +19,7 @@
 #include <glm/glm.hpp>
 #include <spdlog/spdlog.h>
 
+#include "backend.h"
 #include "core.h"
 #include "sentman.h"
 #include "storch.h"
@@ -900,6 +901,26 @@ public:
                     matlab_logger->log(LEVEL_DEBUG, "Setting log level to: " + std::to_string(log_level),
                                        "mex_gateway.cpp", __LINE__);
                     set_spdlog_level(log_level);
+                    return;
+                }
+                if (cmd == "setBackend") {
+                    // Only the name is validated here; a backend that is not built in or cannot start is
+                    // reported when the first object that needs the GPU is created.
+                    validate_input_size(inputs, 2);
+                    validate_output_size(outputs, 0);
+                    validate_argument(inputs, 1, "string", 1);
+                    const std::string name = inputs[1][0];
+                    const auto backend = vat::gpu::parse_backend(name);
+                    if (!backend) {
+                        throw std::invalid_argument("Unknown GPU backend: " + name);
+                    }
+                    vat::gpu::set_default_backend(*backend);
+                    return;
+                }
+                if (cmd == "getBackend") {
+                    validate_input_size(inputs, 1);
+                    validate_output_size(outputs, 1);
+                    outputs[0] = factory.createCharArray(vat::gpu::to_string(vat::gpu::default_backend()));
                     return;
                 }
             }
