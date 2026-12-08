@@ -34,7 +34,7 @@ public:
      * @param fragment_source Fragment shader template whose placeholders all have values.
      * @throws std::logic_error if a placeholder has no value.
      */
-    Shader(const ShaderSource& vertex_source, const ShaderSource& fragment_source);
+    Shader(const gpu::ShaderSource& vertex_source, const gpu::ShaderSource& fragment_source);
     ~Shader();
 
     /** @brief Makes this program current (glUseProgram). */

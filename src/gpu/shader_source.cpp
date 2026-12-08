@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace vat::gl {
+namespace vat::gpu {
 
 namespace {
 
@@ -115,4 +115,4 @@ const std::string* ShaderSource::find_value(std::string_view name) const {
     return nullptr;
 }
 
-} // namespace vat::gl
+} // namespace vat::gpu

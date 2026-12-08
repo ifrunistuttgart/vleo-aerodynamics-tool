@@ -1,7 +1,7 @@
 #pragma once
 #include <glm/glm.hpp>
 
-namespace vat::gl {
+namespace vat::gpu {
 
 /**
  * @brief View and projection of an orthographic camera that looks along the flow.
@@ -29,4 +29,4 @@ struct FlowCamera {
  */
 FlowCamera make_flow_camera(const glm::vec3& v_rel_hat, float bounding_sphere_radius);
 
-} // namespace vat::gl
+} // namespace vat::gpu

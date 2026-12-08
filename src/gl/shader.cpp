@@ -13,7 +13,7 @@ Shader::Shader(const std::string& vertex_source, const std::string& fragment_sou
     m_shader_id = create_shader(vertex_source, fragment_source);
 }
 
-Shader::Shader(const ShaderSource& vertex_source, const ShaderSource& fragment_source)
+Shader::Shader(const gpu::ShaderSource& vertex_source, const gpu::ShaderSource& fragment_source)
     : m_file_path(""), m_shader_id(0) {
     m_shader_id = create_shader(vertex_source.glsl(), fragment_source.glsl());
 }
@@ -133,7 +133,7 @@ unsigned int Shader::compile_shader(unsigned int type, const std::string& source
 
         SPDLOG_ERROR("Shader compilation error: {}", message);
 
-        SPDLOG_ERROR("Shader source:\n{}", ShaderSource::numbered(source));
+        SPDLOG_ERROR("Shader source:\n{}", gpu::ShaderSource::numbered(source));
         glDeleteShader(id);
         return 0;
     }

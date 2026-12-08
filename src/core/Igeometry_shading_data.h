@@ -134,7 +134,7 @@ public:
      *
      * The sphere is centred at the origin, not at the geometry's centre: the radius is the
      * largest distance of any transformed vertex from the origin. The flow camera relies on
-     * this (see gl::make_flow_camera()).
+     * this (see gpu::make_flow_camera()).
      *
      * @return The bounding sphere radius [m].
      */

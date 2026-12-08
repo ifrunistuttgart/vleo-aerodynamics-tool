@@ -31,7 +31,7 @@ public:
      * @param compute_source Template whose placeholders all have values.
      * @throws std::logic_error if a placeholder has no value.
      */
-    explicit ComputeShader(const ShaderSource& compute_source);
+    explicit ComputeShader(const gpu::ShaderSource& compute_source);
     ~ComputeShader();
 
     /** @brief Makes this program current (glUseProgram). */

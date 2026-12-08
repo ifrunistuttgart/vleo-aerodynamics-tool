@@ -8,8 +8,8 @@ add_library(
     gl
     compute_shader.cpp
     compute_shader.h
-    flow_camera.cpp
-    flow_camera.h
+    gl_device.cpp
+    gl_device.h
     glsl_preamble.cpp
     glsl_preamble.h
     frame_buffer.cpp
@@ -23,8 +23,6 @@ add_library(
     scoped_context.h
     shader.cpp
     shader.h
-    shader_source.cpp
-    shader_source.h
     shader_storage_buffer.cpp
     shader_storage_buffer.h
     texture_2d.cpp
@@ -47,7 +45,11 @@ target_include_directories(
 )
 
 # PUBLIC because the wrapper headers expose GL and glm types to their users.
-target_link_libraries(gl PUBLIC OpenGL::GL glfw GLEW::GLEW glm::glm)
+# Vat::gpu: gl implements its interfaces and uses ShaderSource.
+target_link_libraries(
+    gl
+    PUBLIC OpenGL::GL glfw GLEW::GLEW glm::glm Vat::gpu
+)
 target_link_libraries(gl PRIVATE spdlog::spdlog)
 
 add_library(Vat::gl ALIAS gl)

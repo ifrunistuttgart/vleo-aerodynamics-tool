@@ -22,6 +22,8 @@ namespace vat::shading {
 // The gl:: wrappers are this layer's own building blocks; unqualified use keeps
 // the OpenGL call sites readable. TU-local, so it never leaks through a header.
 using namespace gl;
+using gpu::FlowCamera;
+using gpu::make_flow_camera;
 
 namespace {
 

@@ -14,6 +14,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(BUILD_MATLAB_BINDINGS "Build MATLAB bindings" OFF)
+option(VAT_ENABLE_OPENGL "Build the OpenGL graphics backend" ON)
+option(VAT_ENABLE_VULKAN "Build the Vulkan graphics backend" OFF)
 
 # Keep SPDLOG_DEBUG active in all build configurations (including Release)
 add_compile_definitions(SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_DEBUG)

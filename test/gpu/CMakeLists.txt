@@ -22,5 +22,13 @@ target_link_libraries(
         Vat::core
 )
 
+# The device layer through gpu::create_device(), once per available backend.
+add_executable(gpu_device_test test_device.cpp)
+target_link_libraries(
+    gpu_device_test
+    PRIVATE GTest::gtest_main glm::glm Vat::gpu Vat::gpu_runtime
+)
+
 include(GoogleTest)
 gtest_discover_tests(shader_compile_test)
+gtest_discover_tests(gpu_device_test)

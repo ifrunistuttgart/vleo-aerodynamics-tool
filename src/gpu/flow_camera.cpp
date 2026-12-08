@@ -2,7 +2,7 @@
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 
-namespace vat::gl {
+namespace vat::gpu {
 
 FlowCamera make_flow_camera(const glm::vec3& v_rel_hat, float bounding_sphere_radius) {
     glm::vec3 camera_position = v_rel_hat * bounding_sphere_radius;
@@ -24,4 +24,4 @@ FlowCamera make_flow_camera(const glm::vec3& v_rel_hat, float bounding_sphere_ra
     return FlowCamera{view, ortho_proj};
 }
 
-} // namespace vat::gl
+} // namespace vat::gpu

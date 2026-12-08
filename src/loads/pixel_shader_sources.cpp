@@ -33,11 +33,11 @@ std::string sample_offsets_declaration(const std::vector<glm::vec2>& offsets) {
     return declaration + ");";
 }
 
-std::string g_buffer_vertex_body() { return gl::ShaderSource(pixel_glsl::g_buffer_vertex_shader).glsl(); }
+std::string g_buffer_vertex_body() { return gpu::ShaderSource(pixel_glsl::g_buffer_vertex_shader).glsl(); }
 
 std::string g_buffer_fragment_body(unsigned int num_msaa_samples, bool write_pressure,
                                    const std::string& sample_offsets, const std::string& gsi_parameters_and_model) {
-    gl::ShaderSource fragment(pixel_glsl::g_buffer_fragment_shader);
+    gpu::ShaderSource fragment(pixel_glsl::g_buffer_fragment_shader);
     fragment.set("num_msaa_samples", num_msaa_samples)
         .set("write_pressure", write_pressure ? 1 : 0)
         .set("sample_offsets", sample_offsets)
@@ -46,7 +46,7 @@ std::string g_buffer_fragment_body(unsigned int num_msaa_samples, bool write_pre
 }
 
 std::string integration_body(bool write_pressure) {
-    gl::ShaderSource source(pixel_glsl::integration_shader);
+    gpu::ShaderSource source(pixel_glsl::integration_shader);
     source.set("write_pressure", write_pressure ? 1 : 0);
     return source.glsl();
 }

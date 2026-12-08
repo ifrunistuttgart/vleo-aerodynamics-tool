@@ -4,7 +4,7 @@
 #include <vector>
 #include "shader_source.h"
 
-using vat::gl::ShaderSource;
+using vat::gpu::ShaderSource;
 
 TEST(ShaderSourceTest, ListsPlaceholdersOnceInOrder) {
     ShaderSource source("#version 430\n#define N ${n}\n${body}\nint a[${n}];\n");

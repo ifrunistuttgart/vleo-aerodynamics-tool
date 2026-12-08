@@ -26,8 +26,8 @@
 
 namespace {
 
-using vat::gl::ShaderSource;
 using vat::gl::with_glsl_preamble;
+using vat::gpu::ShaderSource;
 namespace pixel = vat::loads::pixel_shader_sources;
 
 /**

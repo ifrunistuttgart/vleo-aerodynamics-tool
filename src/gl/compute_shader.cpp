@@ -16,7 +16,7 @@ ComputeShader::ComputeShader(const std::string& compute_source) : m_file_path(""
     m_compute_shader_id = create_shader(compute_source);
 }
 
-ComputeShader::ComputeShader(const ShaderSource& compute_source) : m_file_path(""), m_compute_shader_id(0) {
+ComputeShader::ComputeShader(const gpu::ShaderSource& compute_source) : m_file_path(""), m_compute_shader_id(0) {
     m_compute_shader_id = create_shader(compute_source.glsl());
 }
 
@@ -119,7 +119,7 @@ unsigned int ComputeShader::compile_shader(unsigned int type, const std::string&
         SPDLOG_ERROR("OpenGL: {}\nGLSL: {}", glVersion ? reinterpret_cast<const char*>(glVersion) : "unknown",
                      glsl_version ? reinterpret_cast<const char*>(glsl_version) : "unknown");
 
-        SPDLOG_ERROR("Compute shader source:\n{}", ShaderSource::numbered(source));
+        SPDLOG_ERROR("Compute shader source:\n{}", gpu::ShaderSource::numbered(source));
 
         glDeleteShader(id);
         return 0;

@@ -189,7 +189,7 @@ does not ask which triangles are visible, it integrates the load over the visibl
 It owns its own hidden OpenGL context and needs no shading pipeline.
 
 1. **G-buffer pass.** The same orthographic camera along the flow as the shading algorithms
-   (`gl::make_flow_camera`) renders the front-most surface. Its fragment shader, assembled from
+   (`gpu::make_flow_camera`) renders the front-most surface. Its fragment shader, assembled from
    the model's GLSL, evaluates the GSI model once per pixel and triangle, with the triangle's
    exact normal, wherever the surface faces the flow (`cos(delta) = dot(n, v_hat) > 0`). It
    writes the force per *projected* area `f(n, v, T_w)` (`force_per_area / cos(delta)`, with
@@ -324,7 +324,8 @@ module gets a nested namespace named after its folder and CMake target:
 | `vat::projected_area` | `PixelProjectedArea` and the `ProjectedArea` GSI model it runs |
 | `vat::remeshing` | `remesh`, `predict_remesh`, `RemeshOptions`, `RemeshReport`; CGAL stays inside the module |
 | `vat::visualization` | `show_shading`, `show_meshes`, `show_hinges` |
-| `vat::gl` | the OpenGL wrappers — `Shader`, `ComputeShader`, `VertexArray`, `VertexBuffer`, `FrameBuffer`, … — plus `make_flow_camera`, the orthographic camera along the flow every GPU path uses, and `ScopedCurrentContext`, which makes a context current and restores the previous one |
+| `vat::gpu` | backend-neutral GPU layer (`IDevice` and friends, `Backend` selection, `create_device`), `ShaderSource` and `make_flow_camera`, the orthographic camera along the flow every GPU path uses |
+| `vat::gl` | the OpenGL wrappers — `Shader`, `ComputeShader`, `VertexArray`, `VertexBuffer`, `FrameBuffer`, … — and `ScopedCurrentContext`, which makes a context current and restores the previous one |
 
 One deliberate exception to "namespace == folder":
 

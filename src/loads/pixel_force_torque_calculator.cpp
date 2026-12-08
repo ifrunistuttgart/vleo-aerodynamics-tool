@@ -39,6 +39,8 @@ namespace vat::loads {
 // The gl:: wrappers are this layer's own building blocks; unqualified use keeps
 // the OpenGL call sites readable. TU-local, so it never leaks through a header.
 using namespace gl;
+using gpu::FlowCamera;
+using gpu::make_flow_camera;
 
 // Everything that lives in the OpenGL context. The context is declared first so it is
 // destroyed last, after every object that owns GL names in it.

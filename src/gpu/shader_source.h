@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 
-namespace vat::gl {
+namespace vat::gpu {
 
 /**
  * @brief GLSL source of one shader stage, written as a single template with placeholders.
@@ -78,4 +78,4 @@ private:
     std::vector<std::pair<std::string, std::string>> m_values;
 };
 
-} // namespace vat::gl
+} // namespace vat::gpu
