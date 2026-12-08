@@ -3,8 +3,10 @@
 #include <array>
 #include <span>
 #include <stdexcept>
+#include <string>
 
 #include "gl_helpers.h"
+#include "glsl_preamble.h"
 #include "pixel_load_integrator.h"
 #include "memory_barrier.h"
 #include "shaders/pixel_loads_glsl.h"
@@ -20,10 +22,24 @@ namespace {
 // Pixels per workgroup and axis (a 2x2 block per invocation), see pixel_loads_glsl.h.
 constexpr unsigned int k_tile_size = 32;
 
-ShaderSource integration_shader_source(bool keep_pressure_image) {
+// Binding numbers of pixel_glsl::integration_shader. The Partials SSBO is 0, the G-buffer
+// samplers 1 to 3 (on GL a sampler binding is its texture unit) and the pressure image 4.
+constexpr unsigned int k_partials_binding = 0;
+constexpr unsigned int k_first_sampler_binding = 1;
+constexpr unsigned int k_pressure_image_binding = 4;
+constexpr unsigned int k_push_binding = 15; // matches VAT_PUSH in the GL preamble
+
+/** @brief std140 mirror of the integration shader's `PushConstants` block. */
+struct alignas(16) PushConstants {
+    float pixel_area__m2; // offset 0
+    float padding[3];     // std140 rounds the block up to a multiple of 16
+};
+static_assert(sizeof(PushConstants) == 16, "PushConstants must match the std140 layout of the GLSL block");
+
+std::string integration_shader_source(bool keep_pressure_image) {
     ShaderSource source(pixel_glsl::integration_shader);
     source.set("write_pressure", keep_pressure_image ? 1 : 0);
-    return source;
+    return with_glsl_preamble(source.glsl());
 }
 
 } // namespace
@@ -32,7 +48,8 @@ PixelLoadIntegrator::PixelLoadIntegrator(unsigned int num_pixel, bool keep_press
     : m_shader(std::make_unique<ComputeShader>(integration_shader_source(keep_pressure_image))), m_num_pixel(num_pixel),
       m_num_groups((num_pixel + k_tile_size - 1) / k_tile_size),
       m_partials(2 * static_cast<size_t>(m_num_groups) * m_num_groups),
-      m_partials_buffer(m_partials.size() * sizeof(glm::vec4), BufferUsage::DynamicRead) {
+      m_partials_buffer(m_partials.size() * sizeof(glm::vec4), BufferUsage::DynamicRead),
+      m_push_buffer(sizeof(PushConstants)) {
     if (keep_pressure_image) {
         m_pressure_texture = std::make_unique<Texture2D>(static_cast<int>(num_pixel), static_cast<int>(num_pixel),
                                                          GL_R32F, GL_RED, GL_FLOAT);
@@ -64,18 +81,17 @@ PixelLoadIntegrator::Sums PixelLoadIntegrator::integrate(std::span<const std::sh
     }
 
     m_shader->bind();
-    static constexpr std::array<const char*, 3> samplers{"u_g_force", "u_g_torque", "u_g_pressure"};
-    for (size_t unit = 0; unit < g_buffer.size(); ++unit) {
-        m_shader->set_uniform_1i(samplers[unit], static_cast<int>(unit));
-    }
-    m_shader->set_uniform_1f("u_pixel_area", pixel_area__m2);
+    PushConstants push{};
+    push.pixel_area__m2 = pixel_area__m2;
+    m_push_buffer.upload_value(push);
+    m_push_buffer.bind_base(k_push_binding);
 
-    for (size_t unit = 0; unit < g_buffer.size(); ++unit) {
-        g_buffer[unit]->bind(static_cast<unsigned int>(unit));
+    for (size_t i = 0; i < g_buffer.size(); ++i) {
+        g_buffer[i]->bind(k_first_sampler_binding + static_cast<unsigned int>(i));
     }
-    m_partials_buffer.bind_base(0);
+    m_partials_buffer.bind_base(k_partials_binding);
     if (m_pressure_texture) {
-        m_pressure_texture->bind_as_image(0, GL_WRITE_ONLY);
+        m_pressure_texture->bind_as_image(k_pressure_image_binding, GL_WRITE_ONLY);
     }
 
     m_shader->dispatch(m_num_groups, m_num_groups);
@@ -86,8 +102,8 @@ PixelLoadIntegrator::Sums PixelLoadIntegrator::integrate(std::span<const std::sh
         pressure_image = m_pressure_texture->read_back_float();
     }
 
-    for (size_t unit = g_buffer.size(); unit-- > 0;) {
-        g_buffer[unit]->unbind(static_cast<unsigned int>(unit));
+    for (size_t i = g_buffer.size(); i-- > 0;) {
+        g_buffer[i]->unbind(k_first_sampler_binding + static_cast<unsigned int>(i));
     }
     m_shader->unbind();
 

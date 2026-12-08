@@ -4,6 +4,8 @@
 #include "pixel_force_torque_calculator.h"
 #include "leeward_classification.h"
 #include <array>
+#include <cstddef>
+#include <cstdio>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -19,10 +21,12 @@
 #include "frame_buffer.h"
 #include "gl_helpers.h"
 #include "glfw_opengl_context.h"
+#include "glsl_preamble.h"
 #include "memory_barrier.h"
 #include "scoped_context.h"
 #include "shader.h"
 #include "texture_2d.h"
+#include "uniform_buffer.h"
 #include "vertex_array.h"
 #include "vertex_buffer.h"
 #include "vertex_buffer_layout.h"
@@ -48,6 +52,8 @@ struct PixelForceTorqueCalculator::GpuState {
     std::vector<std::shared_ptr<Texture2D>> resolved_textures;
     std::unique_ptr<FrameBuffer> resolved;
     std::unique_ptr<Shader> g_buffer_shader;
+    std::unique_ptr<UniformBuffer> frame_buffer; // the shader's `Frame` block, once per evaluation
+    std::unique_ptr<UniformBuffer> push_buffer;  // the shader's `PushConstants` block, once per mesh
     std::unique_ptr<VertexArray> vao;
     std::unique_ptr<PixelLoadIntegrator> integrator;
 
@@ -62,6 +68,8 @@ struct PixelForceTorqueCalculator::GpuState {
             texture.reset();
         }
         vao.reset();
+        push_buffer.reset();
+        frame_buffer.reset();
         g_buffer_shader.reset();
         g_buffer.reset();
         for (auto& texture : g_buffer_textures) {
@@ -96,6 +104,54 @@ bool create_g_buffer(std::vector<std::shared_ptr<Texture2D>>& g_buffer_textures,
     g_buffer.reset();
     g_buffer_textures.clear();
     return false;
+}
+
+constexpr unsigned int k_frame_binding = 1; // `Frame` block of the G-buffer shaders
+constexpr unsigned int k_push_binding = 15; // matches VAT_PUSH in the GL preamble
+
+/** @brief std140 mirror of the G-buffer shaders' `PushConstants` block; a mat3 is three vec4 columns. */
+struct alignas(16) PushConstants {
+    glm::mat4 model;            // offset 0
+    glm::vec4 normal_matrix[3]; // offset 64; columns, w unused
+};
+static_assert(sizeof(PushConstants) == 112, "PushConstants must match the std140 layout of the GLSL block");
+static_assert(offsetof(PushConstants, normal_matrix) == 64);
+
+/** @brief std140 mirror of the G-buffer shaders' `Frame` block. */
+struct alignas(16) FrameBlock {
+    glm::mat4 view_projection; // offset 0
+    float v_rel[3];            // offset 64 (vec3)
+    float surface_temp;        // offset 76, packs into the vec3's last slot
+    float min_cos_delta;       // offset 80
+    float edge_on_threshold;   // offset 84
+    float padding[2];          // block size is a multiple of 16
+};
+static_assert(sizeof(FrameBlock) == 96, "FrameBlock must match the std140 layout of the GLSL block");
+static_assert(offsetof(FrameBlock, v_rel) == 64 && offsetof(FrameBlock, surface_temp) == 76);
+static_assert(offsetof(FrameBlock, min_cos_delta) == 80 && offsetof(FrameBlock, edge_on_threshold) == 84);
+
+/** @brief A float as a GLSL literal that parses back to the same value (finite values only). */
+std::string glsl_float_literal(float value) {
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.9g", static_cast<double>(value));
+    std::string literal = text;
+    if (literal.find_first_of(".eE") == std::string::npos) {
+        literal += ".0";
+    }
+    return literal;
+}
+
+/**
+ * @brief The GLSL declaration of the constant array u_sample_offsets (one vec2 per sample).
+ * @param offsets Sample positions relative to the pixel centre, in pixels.
+ */
+std::string sample_offsets_declaration(const std::vector<glm::vec2>& offsets) {
+    std::string declaration = "const vec2 u_sample_offsets[VAT_MSAA_SAMPLES] = vec2[](";
+    for (size_t s = 0; s < offsets.size(); ++s) {
+        declaration += (s == 0 ? "" : ", ");
+        declaration += "vec2(" + glsl_float_literal(offsets[s].x) + ", " + glsl_float_literal(offsets[s].y) + ")";
+    }
+    return declaration + ");";
 }
 
 } // namespace
@@ -164,13 +220,10 @@ PixelForceTorqueCalculator::PixelForceTorqueCalculator(IGeometryShadingData& geo
 
     // The model is evaluated once per pixel and triangle, with MSAA at the mean of the covered
     // samples (see g_buffer_fragment_shader).
-    ShaderSource fragment(pixel_glsl::g_buffer_fragment_shader);
-    fragment.set("num_msaa_samples", m_num_msaa_samples)
-        .set("write_pressure", m_keep_pressure_image ? 1 : 0)
-        .set("gsi_model", gsi_glsl);
-    m_gpu->g_buffer_shader = std::make_unique<Shader>(ShaderSource(pixel_glsl::g_buffer_vertex_shader), fragment);
+    // The sample positions of the G-buffer are constant for its lifetime; they go into the
+    // shader as a constant array, so they are queried before it is compiled.
+    std::string sample_offsets;
     if (m_num_msaa_samples > 1) {
-        // The sample positions of the G-buffer, constant for its lifetime.
         std::vector<glm::vec2> offsets(m_num_msaa_samples);
         m_gpu->g_buffer->bind();
         for (unsigned int s = 0; s < m_num_msaa_samples; ++s) {
@@ -179,10 +232,19 @@ PixelForceTorqueCalculator::PixelForceTorqueCalculator(IGeometryShadingData& geo
             offsets[s] = glm::vec2(position[0], position[1]) - 0.5f;
         }
         m_gpu->g_buffer->unbind();
-        m_gpu->g_buffer_shader->bind();
-        m_gpu->g_buffer_shader->set_uniform_2fv("u_sample_offsets", offsets);
+        sample_offsets = sample_offsets_declaration(offsets);
     }
+    ShaderSource fragment(pixel_glsl::g_buffer_fragment_shader);
+    fragment.set("num_msaa_samples", m_num_msaa_samples)
+        .set("write_pressure", m_keep_pressure_image ? 1 : 0)
+        .set("sample_offsets", sample_offsets)
+        .set("gsi_model", gsi_glsl);
+    m_gpu->g_buffer_shader =
+        std::make_unique<Shader>(with_glsl_preamble(ShaderSource(pixel_glsl::g_buffer_vertex_shader).glsl()),
+                                 with_glsl_preamble(fragment.glsl()));
     m_gpu->g_buffer_shader->unbind();
+    m_gpu->frame_buffer = std::make_unique<UniformBuffer>(sizeof(FrameBlock));
+    m_gpu->push_buffer = std::make_unique<UniformBuffer>(sizeof(PushConstants));
 
     m_gpu->integrator = std::make_unique<PixelLoadIntegrator>(num_pixel, m_keep_pressure_image);
 
@@ -263,11 +325,17 @@ int PixelForceTorqueCalculator::calc_aero_torque_force(const glm::vec3& v_rel__m
     m_gpu->g_buffer_shader->bind();
     // The model is evaluated in this pass, see g_buffer_fragment_shader.
     Shader& shader = *m_gpu->g_buffer_shader;
-    shader.set_uniform_mat4f("u_view_projection", view_projection);
-    shader.set_uniform_3f("u_v_rel", v_rel__m_per_s);
-    shader.set_uniform_1f("u_surface_temp", surface_temp__K);
-    shader.set_uniform_1f("u_min_cos_delta", m_min_cos_delta);
-    shader.set_uniform_1f("u_edge_on_threshold", edge_on_threshold(rel_speed));
+    FrameBlock frame{};
+    frame.view_projection = view_projection;
+    frame.v_rel[0] = v_rel__m_per_s.x;
+    frame.v_rel[1] = v_rel__m_per_s.y;
+    frame.v_rel[2] = v_rel__m_per_s.z;
+    frame.surface_temp = surface_temp__K;
+    frame.min_cos_delta = m_min_cos_delta;
+    frame.edge_on_threshold = edge_on_threshold(rel_speed);
+    m_gpu->frame_buffer->upload_value(frame);
+    m_gpu->frame_buffer->bind_base(k_frame_binding);
+    m_gpu->push_buffer->bind_base(k_push_binding);
     for (const GlslUniform& uniform : m_gsi_model.glsl_uniforms(aero)) {
         std::visit(
             [&](auto value) {
@@ -287,8 +355,12 @@ int PixelForceTorqueCalculator::calc_aero_torque_force(const glm::vec3& v_rel__m
         const glm::mat4& model = model_matrices[i];
         // Same normal transform as RotatableMeshGeometry applies on the CPU.
         const glm::mat3 normal_matrix = glm::transpose(glm::inverse(glm::mat3(model)));
-        m_gpu->g_buffer_shader->set_uniform_mat4f("u_model", model);
-        m_gpu->g_buffer_shader->set_uniform_mat3f("u_normal_matrix", normal_matrix);
+        PushConstants push{};
+        push.model = model;
+        for (int column = 0; column < 3; ++column) {
+            push.normal_matrix[column] = glm::vec4(normal_matrix[column], 0.0f);
+        }
+        m_gpu->push_buffer->upload_value(push);
         GLCall(glDrawArrays(GL_TRIANGLES, offset, static_cast<GLsizei>(num_triangles_per_mesh[i] * 3)));
         offset += num_triangles_per_mesh[i] * 3;
     }

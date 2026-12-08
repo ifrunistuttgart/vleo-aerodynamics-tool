@@ -6,6 +6,7 @@
 
 #include "compute_shader.h"
 #include "shader_storage_buffer.h"
+#include "uniform_buffer.h"
 #include "texture_2d.h"
 
 namespace vat::loads {
@@ -72,6 +73,7 @@ private:
     unsigned int m_num_groups;                         // per axis
     std::vector<glm::vec4> m_partials;                 // reused staging buffer for the readback
     gl::ShaderStorageBuffer m_partials_buffer;         // one force and one torque vec4 per workgroup
+    gl::UniformBuffer m_push_buffer;                   // the `PushConstants` block: the pixel area
     std::unique_ptr<gl::Texture2D> m_pressure_texture; // R32F, only if the pressure image is kept
 };
 
