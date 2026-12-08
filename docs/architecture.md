@@ -363,7 +363,7 @@ module gets a nested namespace named after its folder and CMake target:
 | `vat::remeshing` | `remesh`, `predict_remesh`, `RemeshOptions`, `RemeshReport`; CGAL stays inside the module |
 | `vat::visualization` | `show_shading`, `show_meshes`, `show_hinges` |
 | `vat::gpu` | backend-neutral GPU layer (`IDevice` and friends, `Backend` selection, `create_device`), `ShaderSource` and `make_flow_camera`, the orthographic camera along the flow every GPU path uses |
-| `vat::gl` | the OpenGL backend: `GlDevice` and the wrappers it is built from — `Shader`, `ComputeShader`, `VertexArray`, `VertexBuffer`, `FrameBuffer`, … — and `ScopedCurrentContext`, which makes a context current and restores the previous one; used only by `gpu_runtime` and the backend's tests |
+| `vat::gl` | the OpenGL backend: `GlDevice` and the small wrappers it is built from — `Texture2D`, `GlfwOpenGLContext`, the GL helpers and the GLSL preamble — and `ScopedCurrentContext`, which makes a context current and restores the previous one; used only by `gpu_runtime` and the backend's tests |
 
 One deliberate exception to "namespace == folder":
 
@@ -373,7 +373,7 @@ One deliberate exception to "namespace == folder":
   `vat::IShadingPipeline`, not `vat::loads::…`.
 
 `gl` is a module in its own right, at `src/gl/`, not a part of shading. Its wrappers carry
-generic names — `Shader`, `VertexBuffer` and `FrameBuffer` would collide with any other
+generic names — `Texture2D` and `GlfwOpenGLContext` would collide with any other
 renderer linked into the same program — which is what the namespace is for. It is the
 backend behind `gpu::IDevice`; the rest of the toolbox never names a `vat::gl` type.
 

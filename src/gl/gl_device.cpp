@@ -659,7 +659,7 @@ private:
         return fbo;
     }
 
-    /** @brief Blits colour attachment i of the pass into resolve target i, as FrameBuffer::resolve_color_into does. */
+    /** @brief Blits colour attachment i of the pass into resolve target i (read/draw buffer i, GL_NEAREST). */
     void resolve() {
         const GLuint resolve_fbo = resolve_framebuffer();
         const gpu::TextureDesc& desc = m_colors.front()->desc();

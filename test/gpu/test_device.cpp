@@ -482,6 +482,27 @@ TEST_P(DeviceTest, InvalidTextureDescriptionsAreRejected) {
     EXPECT_THROW(device->create_texture({4, 4, Format::RGBA32F, 1, DepthTarget}), std::invalid_argument);
 }
 
+TEST_P(DeviceTest, RenderPassRejectsMismatchedTargets) {
+    auto color = color_target(16, 16);
+    auto small_color = color_target(8, 8);
+    auto depth = depth_target(16, 16);
+    auto small_depth = depth_target(8, 8);
+    auto commands = device->begin();
+
+    RenderPassDesc sizes;
+    sizes.color = {color.get(), small_color.get()};
+    sizes.depth = depth.get();
+    EXPECT_THROW(commands->begin_render_pass(sizes), std::invalid_argument);
+
+    RenderPassDesc depth_size;
+    depth_size.color = {color.get()};
+    depth_size.depth = small_depth.get();
+    EXPECT_THROW(commands->begin_render_pass(depth_size), std::invalid_argument);
+
+    RenderPassDesc nothing;
+    EXPECT_THROW(commands->begin_render_pass(nothing), std::invalid_argument);
+}
+
 TEST_P(DeviceTest, BrokenShadersThrowShaderError) {
     EXPECT_THROW(device->create_pipeline(ComputePipelineDesc{"this is not glsl", 0}), ShaderError);
 

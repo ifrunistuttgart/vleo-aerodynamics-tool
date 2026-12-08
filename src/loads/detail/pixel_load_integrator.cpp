@@ -3,7 +3,6 @@
 #include <array>
 #include <span>
 #include <stdexcept>
-#include <string>
 
 #include "pixel_shader_sources.h"
 #include "pixel_load_integrator.h"

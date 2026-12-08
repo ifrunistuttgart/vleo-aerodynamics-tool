@@ -131,7 +131,7 @@ int CoPShader::set_vertices(std::span<const float> vertices, std::span<const std
                                           std::as_bytes(std::span<const float>(cop)));
 
     // set triangle IDs for Cops
-    // since trianlgeIds has one value for each vertex cop ids should take every 3rd entry from triangleIds
+    // since triangleIds has one value for each vertex cop ids should take every 3rd entry from triangleIds
     std::vector<std::uint32_t> cop_triangle_ids(m_num_triangles, 0);
     for (unsigned int i = 0; i < m_num_triangles; i++) {
         cop_triangle_ids[i] = triangle_ids[i * 3];
