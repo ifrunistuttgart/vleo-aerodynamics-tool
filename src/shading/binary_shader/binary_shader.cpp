@@ -3,11 +3,14 @@
 #define FMT_UNICODE 0 // aviod error: 'Unicode support requires compiling with /utf-8'
 #include <spdlog/spdlog.h>
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 
 // custom abstractions
 #include "flow_camera.h"
 #include "gl_helpers.h"
+#include "glsl_preamble.h"
 #include "vertex_buffer.h"
 #include "vertex_buffer_layout.h"
 
@@ -19,6 +22,21 @@ namespace vat::shading {
 // The gl:: wrappers are this layer's own building blocks; unqualified use keeps
 // the OpenGL call sites readable. TU-local, so it never leaks through a header.
 using namespace gl;
+
+namespace {
+
+constexpr unsigned int PUSH_BINDING = 15; // matches VAT_PUSH in the GL preamble
+
+/** @brief std140 mirror of the `PushConstants` block in id_shader.h. */
+struct alignas(16) PushConstants {
+    glm::mat4 mvp;            // offset 0
+    std::uint32_t mark;       // offset 64; 0 = depth pass, 1 = mark pass
+    std::uint32_t padding[3]; // std140 rounds the block up to a multiple of 16
+};
+static_assert(sizeof(PushConstants) == 80, "PushConstants must match the std140 layout of the GLSL block");
+static_assert(offsetof(PushConstants, mark) == 64);
+
+} // namespace
 
 BinaryShader::BinaryShader(unsigned int num_pixel, unsigned int num_msaa_samples)
     : REQUESTED_MSAA_SAMPLES(std::max(num_msaa_samples, 1u)), NUM_PIXEL(num_pixel) {}
@@ -75,8 +93,10 @@ int BinaryShader::set_vertices(std::span<const float> vertices, std::span<const 
 
     m_visibility = std::make_unique<VisibilityReducer>(m_num_triangles);
 
-    m_shader = std::make_unique<Shader>(binary_glsl::vertex_shader, binary_glsl::fragment_shader);
+    m_shader = std::make_unique<Shader>(with_glsl_preamble(binary_glsl::vertex_shader),
+                                        with_glsl_preamble(binary_glsl::fragment_shader));
     m_shader->unbind();
+    m_push_buffer = std::make_unique<UniformBuffer>(sizeof(PushConstants));
 
     m_vao = std::make_unique<VertexArray>();
     VertexBufferLayout layout_vertices;
@@ -92,10 +112,13 @@ int BinaryShader::set_vertices(std::span<const float> vertices, std::span<const 
 }
 
 void BinaryShader::draw_meshes(const glm::mat4& view_projection, std::span<const unsigned int> num_triangles_per_mesh,
-                               std::span<const glm::mat4> model_matrices) {
+                               std::span<const glm::mat4> model_matrices, std::uint32_t mark) {
     unsigned int offset = 0;
     for (size_t i = 0; i < num_triangles_per_mesh.size(); ++i) {
-        m_shader->set_uniform_mat4f("u_MVP", view_projection * model_matrices[i]);
+        PushConstants push{};
+        push.mvp = view_projection * model_matrices[i];
+        push.mark = mark;
+        m_push_buffer->upload_value(push);
         GLCall(glDrawArrays(GL_TRIANGLES, static_cast<GLint>(offset),
                             static_cast<GLsizei>(num_triangles_per_mesh[i] * 3)));
         offset += num_triangles_per_mesh[i] * 3;
@@ -105,7 +128,7 @@ void BinaryShader::draw_meshes(const glm::mat4& view_projection, std::span<const
 std::vector<float> BinaryShader::shade_geometry(glm::vec3 v_rel_hat, float bounding_sphere_radius,
                                                 std::span<const unsigned int> num_triangles_per_mesh,
                                                 std::span<const glm::mat4> model_matrices) {
-    if (!m_frame_buffer || !m_shader || !m_vao || !m_visibility) {
+    if (!m_frame_buffer || !m_shader || !m_push_buffer || !m_vao || !m_visibility) {
         throw std::logic_error("BinaryShader::shade_geometry called before a successful set_vertices");
     }
     const FlowCamera camera = make_flow_camera(v_rel_hat, bounding_sphere_radius);
@@ -128,20 +151,19 @@ std::vector<float> BinaryShader::shade_geometry(glm::vec3 v_rel_hat, float bound
 
     m_shader->bind();
     m_vao->bind();
+    m_push_buffer->bind_base(PUSH_BINDING);
 
     // Pass 1: depth only. The SSBO stays untouched, because a triangle drawn before its
     // occluder would otherwise be marked.
-    m_shader->set_uniform_1i("u_mark", 0);
     GLCall(glDepthFunc(GL_LESS));
     GLCall(glDepthMask(GL_TRUE));
-    draw_meshes(view_projection, num_triangles_per_mesh, model_matrices);
+    draw_meshes(view_projection, num_triangles_per_mesh, model_matrices, 0u);
 
     // Pass 2: every fragment that matches the final depth of at least one sample marks
     // its triangle. Invariant positions give bit-identical depths, so no bias is needed.
-    m_shader->set_uniform_1i("u_mark", 1);
     GLCall(glDepthFunc(GL_LEQUAL));
     GLCall(glDepthMask(GL_FALSE));
-    draw_meshes(view_projection, num_triangles_per_mesh, model_matrices);
+    draw_meshes(view_projection, num_triangles_per_mesh, model_matrices, 1u);
 
     m_vao->unbind();
     m_shader->unbind();

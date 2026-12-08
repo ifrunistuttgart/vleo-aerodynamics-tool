@@ -6,6 +6,7 @@
 
 #include "frame_buffer.h"
 #include "shader.h"
+#include "uniform_buffer.h"
 #include "visibility_reducer.h"
 #include "vertex_array.h"
 #include "Ishading_algorithm.h"
@@ -40,6 +41,7 @@ class BinaryShader : public IShadingAlgorithm {
 private:
     std::unique_ptr<gl::FrameBuffer> m_frame_buffer;
     std::unique_ptr<gl::Shader> m_shader;
+    std::unique_ptr<gl::UniformBuffer> m_push_buffer; // the push-constant block, a UBO on GL
     std::unique_ptr<gl::VertexArray> m_vao;
     std::unique_ptr<VisibilityReducer> m_visibility;
     const unsigned int MAX_TRIANGLES = (2u << 28) - 1; // keeps the per-triangle visibility buffer to a sane size
@@ -49,7 +51,7 @@ private:
     const unsigned int NUM_PIXEL = 800;
 
     void draw_meshes(const glm::mat4& view_projection, std::span<const unsigned int> num_triangles_per_mesh,
-                     std::span<const glm::mat4> model_matrices);
+                     std::span<const glm::mat4> model_matrices, std::uint32_t mark);
 
 public:
     /**

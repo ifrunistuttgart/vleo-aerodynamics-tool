@@ -9,6 +9,7 @@
 #include "Ishading_algorithm.h"
 #include "frame_buffer.h"
 #include "shader.h"
+#include "uniform_buffer.h"
 #include "visibility_reducer.h"
 #include "vertex_array.h"
 
@@ -39,6 +40,9 @@ private:
     std::unique_ptr<gl::FrameBuffer> m_frame_buffer;
     std::unique_ptr<gl::Shader> m_shader;
     std::unique_ptr<gl::Shader> m_point_shader;
+    std::unique_ptr<gl::UniformBuffer> m_triangle_push_buffer; // push block of the depth pass
+    std::unique_ptr<gl::UniformBuffer> m_point_push_buffer;    // push block of the point pass
+    std::unique_ptr<gl::UniformBuffer> m_frame_buffer_ubo;     // per-frame block of the point pass
     std::unique_ptr<gl::VertexArray> m_triangle_vao;
     std::unique_ptr<gl::VertexArray> m_cop_vao;
     std::unique_ptr<VisibilityReducer> m_visibility;

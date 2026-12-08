@@ -10,6 +10,8 @@ add_library(
     compute_shader.h
     flow_camera.cpp
     flow_camera.h
+    glsl_preamble.cpp
+    glsl_preamble.h
     frame_buffer.cpp
     frame_buffer.h
     gl_helpers.cpp
@@ -26,6 +28,8 @@ add_library(
     shader_storage_buffer.cpp
     shader_storage_buffer.h
     texture_2d.cpp
+    uniform_buffer.cpp
+    uniform_buffer.h
     texture_2d.h
     vertex_array.cpp
     vertex_array.h

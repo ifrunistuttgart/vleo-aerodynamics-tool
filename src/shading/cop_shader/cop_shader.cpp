@@ -1,12 +1,15 @@
 #include "cop_shader.h"
 #define FMT_UNICODE 0 // avoid error: 'Unicode support requires compiling with /utf-8'
 #include <spdlog/spdlog.h>
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <glm/glm.hpp>
 
 // custom abstractions
 #include "vertex_buffer.h"
 #include "gl_helpers.h"
+#include "glsl_preamble.h"
 #include "flow_camera.h"
 #include "leeward_classification.h"
 #include "vertex_buffer_layout.h"
@@ -19,6 +22,36 @@ namespace vat::shading {
 // The gl:: wrappers are this layer's own building blocks; unqualified use keeps
 // the OpenGL call sites readable. TU-local, so it never leaks through a header.
 using namespace gl;
+
+namespace {
+
+constexpr unsigned int FRAME_BINDING = 1; // `Frame` block of the point shader
+constexpr unsigned int PUSH_BINDING = 15; // matches VAT_PUSH in the GL preamble
+
+/** @brief std140 mirror of the depth pass's `PushConstants` block. */
+struct alignas(16) TrianglePushConstants {
+    glm::mat4 mvp;
+};
+static_assert(sizeof(TrianglePushConstants) == 64, "must match the std140 layout of the GLSL block");
+
+/** @brief std140 mirror of the point pass's `PushConstants` block; a mat3 is three vec4 columns. */
+struct alignas(16) PointPushConstants {
+    glm::mat4 mvp;              // offset 0
+    glm::vec4 normal_matrix[3]; // offset 64; columns, w unused
+};
+static_assert(sizeof(PointPushConstants) == 112, "must match the std140 layout of the GLSL block");
+
+/** @brief std140 mirror of the point pass's `Frame` block. */
+struct alignas(16) FrameBlock {
+    float v_rel_hat[3];      // offset 0 (vec3)
+    float normal_offset;     // offset 12, packs into the vec3's last slot
+    float edge_on_threshold; // offset 16
+    float padding[3];        // block size is a multiple of 16
+};
+static_assert(sizeof(FrameBlock) == 32, "must match the std140 layout of the GLSL block");
+static_assert(offsetof(FrameBlock, normal_offset) == 12 && offsetof(FrameBlock, edge_on_threshold) == 16);
+
+} // namespace
 
 CoPShader::CoPShader(unsigned int num_pixel) : NUM_PIXEL(num_pixel) {}
 
@@ -50,10 +83,15 @@ int CoPShader::set_vertices(std::span<const float> vertices, std::span<const std
     m_visibility = std::make_unique<VisibilityReducer>(m_num_triangles);
 
     // Create shader programs from embedded sources
-    m_shader.reset(new Shader(cop_glsl::triangle_vertex_shader, cop_glsl::triangle_fragment_shader));
+    m_shader.reset(new Shader(with_glsl_preamble(cop_glsl::triangle_vertex_shader),
+                              with_glsl_preamble(cop_glsl::triangle_fragment_shader)));
     m_shader->unbind();
-    m_point_shader.reset(new Shader(cop_glsl::point_vertex_shader, cop_glsl::point_fragment_shader));
+    m_point_shader.reset(new Shader(with_glsl_preamble(cop_glsl::point_vertex_shader),
+                                    with_glsl_preamble(cop_glsl::point_fragment_shader)));
     m_point_shader->unbind();
+    m_triangle_push_buffer = std::make_unique<UniformBuffer>(sizeof(TrianglePushConstants));
+    m_point_push_buffer = std::make_unique<UniformBuffer>(sizeof(PointPushConstants));
+    m_frame_buffer_ubo = std::make_unique<UniformBuffer>(sizeof(FrameBlock));
 
     // Triangles: positions only
     m_triangle_vao.reset(new VertexArray());
@@ -109,7 +147,8 @@ int CoPShader::set_vertices(std::span<const float> vertices, std::span<const std
 std::vector<float> CoPShader::shade_geometry(glm::vec3 v_rel_hat, float bounding_sphere_radius,
                                              std::span<const unsigned int> num_triangles_per_mesh,
                                              std::span<const glm::mat4> model_matrices) {
-    if (!m_frame_buffer || !m_shader || !m_point_shader || !m_triangle_vao || !m_cop_vao || !m_visibility) {
+    if (!m_frame_buffer || !m_shader || !m_point_shader || !m_triangle_push_buffer || !m_point_push_buffer ||
+        !m_frame_buffer_ubo || !m_triangle_vao || !m_cop_vao || !m_visibility) {
         throw std::logic_error("CoPShader::shade_geometry called before a successful set_vertices");
     }
     const FlowCamera camera = make_flow_camera(v_rel_hat, bounding_sphere_radius);
@@ -137,11 +176,14 @@ std::vector<float> CoPShader::shade_geometry(glm::vec3 v_rel_hat, float bounding
     GLCall(glDepthMask(GL_TRUE));
     m_shader->bind();
     m_triangle_vao->bind();
+    m_triangle_push_buffer->bind_base(PUSH_BINDING);
     unsigned int triangle_offset = 0;
     for (size_t i = 0; i < num_triangles_per_mesh.size(); i++) {
         glm::mat4 model = model_matrices[i];
         glm::mat4 u_MVP = ortho_proj * view * model;
-        m_shader->set_uniform_mat4f("u_MVP", u_MVP);
+        TrianglePushConstants push{};
+        push.mvp = u_MVP;
+        m_triangle_push_buffer->upload_value(push);
         GLCall(glDrawArrays(GL_TRIANGLES, static_cast<GLint>(triangle_offset),
                             static_cast<GLsizei>(num_triangles_per_mesh[i] * 3)));
         triangle_offset += num_triangles_per_mesh[i] * 3;
@@ -153,9 +195,15 @@ std::vector<float> CoPShader::shade_geometry(glm::vec3 v_rel_hat, float bounding
     GLCall(glDepthFunc(GL_LEQUAL));
     GLCall(glDepthMask(GL_FALSE));
     m_point_shader->bind();
-    m_point_shader->set_uniform_1f("u_normal_offset", NORMAL_OFFSET);
-    m_point_shader->set_uniform_3f("u_v_rel_hat", v_rel_hat);
-    m_point_shader->set_uniform_1f("u_edge_on_threshold", edge_on_threshold(glm::length(v_rel_hat)));
+    FrameBlock frame{};
+    frame.v_rel_hat[0] = v_rel_hat.x;
+    frame.v_rel_hat[1] = v_rel_hat.y;
+    frame.v_rel_hat[2] = v_rel_hat.z;
+    frame.normal_offset = NORMAL_OFFSET;
+    frame.edge_on_threshold = edge_on_threshold(glm::length(v_rel_hat));
+    m_frame_buffer_ubo->upload_value(frame);
+    m_frame_buffer_ubo->bind_base(FRAME_BINDING);
+    m_point_push_buffer->bind_base(PUSH_BINDING);
     m_cop_vao->bind();
     unsigned int cop_offset = 0;
     for (size_t i = 0; i < num_triangles_per_mesh.size(); i++) {
@@ -163,8 +211,12 @@ std::vector<float> CoPShader::shade_geometry(glm::vec3 v_rel_hat, float bounding
         glm::mat4 u_MVP = ortho_proj * view * model;
         // Same normal transform as RotatableMeshGeometry applies on the CPU.
         const glm::mat3 normal_matrix = glm::transpose(glm::inverse(glm::mat3(model)));
-        m_point_shader->set_uniform_mat4f("u_MVP", u_MVP);
-        m_point_shader->set_uniform_mat3f("u_normal_matrix", normal_matrix);
+        PointPushConstants push{};
+        push.mvp = u_MVP;
+        for (int column = 0; column < 3; ++column) {
+            push.normal_matrix[column] = glm::vec4(normal_matrix[column], 0.0f);
+        }
+        m_point_push_buffer->upload_value(push);
         GLCall(
             glDrawArrays(GL_POINTS, static_cast<GLint>(cop_offset), static_cast<GLsizei>(num_triangles_per_mesh[i])));
         cop_offset += num_triangles_per_mesh[i];

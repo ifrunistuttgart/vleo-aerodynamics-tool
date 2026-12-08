@@ -1,13 +1,16 @@
 #pragma once
+// GLSL bodies without a #version line: gl::with_glsl_preamble() prepends it and defines VAT_PUSH.
 
 namespace vat::shading::cop_glsl {
 
 // Pass 1: depth only. The fragment shader writes nothing; there is no colour attachment.
 inline constexpr const char* triangle_vertex_shader = R"GLSL(
-#version 430 core
 layout (location = 0) in vec3 aPos;
 
-uniform mat4 u_MVP;
+VAT_PUSH PushConstants
+{
+    mat4 u_MVP;
+};
 
 void main()
 {
@@ -16,7 +19,6 @@ void main()
 )GLSL";
 
 inline constexpr const char* triangle_fragment_shader = R"GLSL(
-#version 430 core
 
 void main()
 {
@@ -25,26 +27,32 @@ void main()
 
 // Pass 2: one point per triangle centroid.
 inline constexpr const char* point_vertex_shader = R"GLSL(
-#version 430 core
 layout (location = 0) in vec3 aPos;
 layout (location = 1) in uint aID;
 layout (location = 2) in vec3 aNormal;
 
-flat out uint vID;
+layout(location = 0) flat out uint vID;
 
-uniform mat4 u_MVP;
-uniform float u_edge_on_threshold;
-uniform mat3 u_normal_matrix;
-// Unit flow direction v_rel / |v_rel| in the body frame.
-uniform vec3 u_v_rel_hat;
+VAT_PUSH PushConstants
+{
+    mat4 u_MVP;
+    mat3 u_normal_matrix;
+};
 
-// Distance (model units) the centroid is moved along its normal, towards the viewer of a
-// front face. Keeps the point in front of its own triangle for the GL_LEQUAL test, since the
-// point's depth and the triangle's interpolated depth are not bit-identical.
-uniform float u_normal_offset;
+layout(std140, binding = 1) uniform Frame
+{
+    // Unit flow direction v_rel / |v_rel| in the body frame.
+    vec3 u_v_rel_hat;
+    // Distance (model units) the centroid is moved along its normal, towards the viewer of a
+    // front face. Keeps the point in front of its own triangle for the GL_LEQUAL test, since the
+    // point's depth and the triangle's interpolated depth are not bit-identical.
+    float u_normal_offset;
+    float u_edge_on_threshold;
+};
 
 void main()
 {
+    gl_PointSize = 1.0;
     vec3 normal_body = normalize(u_normal_matrix * aNormal);
     if (dot(normal_body, u_v_rel_hat) <= u_edge_on_threshold) {
         gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // outside the clip volume
@@ -60,10 +68,9 @@ void main()
 // happens for points that pass GL_LEQUAL. Every writer stores the same value, so no atomic
 // is needed and the result is deterministic.
 inline constexpr const char* point_fragment_shader = R"GLSL(
-#version 430 core
 layout(early_fragment_tests) in;
 
-flat in uint vID;
+layout(location = 0) flat in uint vID;
 
 layout(std430, binding = 0) buffer VisibilityBuffer
 {

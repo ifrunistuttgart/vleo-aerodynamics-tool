@@ -4,7 +4,12 @@ find_package(glfw3 REQUIRED CONFIG)
 find_package(GLEW REQUIRED)
 find_package(glm REQUIRED CONFIG)
 
-add_executable(gl_test test_texture_2d.cpp test_shader_source.cpp)
+add_executable(
+    gl_test
+    test_texture_2d.cpp
+    test_shader_source.cpp
+    test_uniform_buffer.cpp
+)
 
 target_link_libraries(
     gl_test
