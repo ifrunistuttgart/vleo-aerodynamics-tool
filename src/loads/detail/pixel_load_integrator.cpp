@@ -82,9 +82,7 @@ PixelLoadIntegrator::Sums PixelLoadIntegrator::integrate(std::span<const gpu::IT
     gpu::Bindings bindings;
     bindings.storage_buffers = {{k_partials_binding, m_partials_buffer.get()}};
     for (size_t i = 0; i < g_buffer.size(); ++i) {
-        // The binding list holds non-const pointers; the dispatch only samples the texture.
-        bindings.sampled_textures.emplace_back(k_first_sampler_binding + static_cast<unsigned int>(i),
-                                               const_cast<gpu::ITexture*>(g_buffer[i]));
+        bindings.sampled_textures.emplace_back(k_first_sampler_binding + static_cast<unsigned int>(i), g_buffer[i]);
     }
     if (m_pressure_texture) {
         bindings.storage_images = {{k_pressure_image_binding, m_pressure_texture.get()}};

@@ -7,7 +7,7 @@ namespace vat::loads::pixel_glsl {
 // The GSI model is evaluated in the fragment shader, once per pixel and triangle with the
 // triangle's exact normal, and the loads are written to the G-buffer. With MSAA the GPU
 // copies the result into every sample the triangle covers and wins the depth test in, and
-// the hardware resolve (glBlitFramebuffer) averages the samples, uncovered ones (cleared to
+// the hardware resolve averages the samples, uncovered ones (cleared to
 // 0) included. So a pixel on a crease gets the sample-weighted mean of its faces' loads,
 // exactly what evaluating every sample would give: averaging the normals first and
 // evaluating the model once would not, because the model is nonlinear in the normal.
@@ -149,8 +149,8 @@ VAT_PUSH PushConstants
 };
 
 // Binding numbers are unique across the program (Vulkan has one namespace): the Partials
-// SSBO is 0, the G-buffer samplers 1 to 3, the pressure image 4. On GL a sampler binding is
-// its texture unit and an image binding its image unit.
+// SSBO is 0, the G-buffer samplers 1 to 3, the pressure image 4. (On the OpenGL backend a sampler
+// binding is its texture unit and an image binding its image unit.)
 layout(binding = 1) uniform sampler2D u_g_force;
 layout(binding = 2) uniform sampler2D u_g_torque;
 #if VAT_WRITE_PRESSURE

@@ -4,7 +4,9 @@
 # gets registered twice, the other not at all). PRE_TEST discovery runs serially in ctest.
 set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
 
-add_subdirectory(gl)
+if(VAT_ENABLE_OPENGL)
+    add_subdirectory(gl)
+endif()
 add_subdirectory(gpu)
 add_subdirectory(loads)
 add_subdirectory(gsi_models)

@@ -10,7 +10,9 @@
 #include <shaderc/shaderc.hpp>
 
 #include "cook.h"
+#ifdef VAT_TEST_OPENGL
 #include "glsl_preamble.h"
+#endif
 #include "gsi_parameter_block.h"
 #include "maxwell.h"
 #include "newton.h"
@@ -26,7 +28,9 @@
 
 namespace {
 
+#ifdef VAT_TEST_OPENGL
 using vat::gl::with_glsl_preamble;
+#endif
 using vat::gpu::ShaderSource;
 namespace pixel = vat::loads::pixel_shader_sources;
 
@@ -118,7 +122,11 @@ protected:
     void compile(Target target) {
         const ShaderCase& shader = GetParam();
         const bool vulkan = target == Target::Vulkan;
+#ifdef VAT_TEST_OPENGL
         const std::string source = vulkan ? with_vulkan_preamble(shader.body) : with_glsl_preamble(shader.body);
+#else
+        const std::string source = with_vulkan_preamble(shader.body);
+#endif
 
         shaderc::Compiler compiler;
         shaderc::CompileOptions options;
@@ -137,7 +145,9 @@ protected:
     }
 };
 
+#ifdef VAT_TEST_OPENGL
 TEST_P(ShaderCompile, OpenGL) { compile(Target::OpenGL); }
+#endif
 TEST_P(ShaderCompile, Vulkan) { compile(Target::Vulkan); }
 
 INSTANTIATE_TEST_SUITE_P(AllShaders, ShaderCompile, ::testing::ValuesIn(all_shaders()), test_name);

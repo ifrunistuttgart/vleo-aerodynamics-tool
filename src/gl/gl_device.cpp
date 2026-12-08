@@ -10,6 +10,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "gl_helpers.h"
@@ -26,8 +27,10 @@ namespace {
 static_assert(gpu::k_push_constant_binding == 15, "VAT_PUSH in the GL preamble uses binding 15");
 constexpr size_t k_max_push_bytes = 128;
 
-template <class T, class I> T& checked_cast(I& object, const char* what) {
-    T* result = dynamic_cast<T*>(&object);
+template <class T, class I>
+std::conditional_t<std::is_const_v<I>, const T, T>& checked_cast(I& object, const char* what) {
+    using Result = std::conditional_t<std::is_const_v<I>, const T, T>;
+    Result* result = dynamic_cast<Result*>(&object);
     if (result == nullptr) {
         throw std::invalid_argument(std::string("GlDevice: ") + what + " was not created by a GlDevice");
     }

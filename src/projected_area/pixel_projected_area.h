@@ -21,7 +21,7 @@ namespace vat::projected_area {
  * points along it (dot(n, direction) > 0) count, and whatever lies in front of them along the
  * direction shadows them. With MSAA, pixels cut by an edge count with their covered fraction.
  *
- * Owns a hidden OpenGL context. The geometry is referenced; the caller keeps it alive.
+ * Owns its own graphics device (offscreen, no window). The geometry is referenced; the caller keeps it alive.
  */
 class PixelProjectedArea : public IProjectedArea {
 public:
@@ -32,7 +32,7 @@ public:
      * @param num_pixel Edge length of the square render target; the accuracy/runtime knob.
      * @param num_msaa_samples Samples per pixel; 1 = no anti-aliasing.
      * @throws std::invalid_argument if num_pixel or num_msaa_samples is 0.
-     * @throws std::runtime_error if the OpenGL context or the G-buffer cannot be created.
+     * @throws std::runtime_error if the graphics device or the G-buffer cannot be created.
      */
     PixelProjectedArea(IGeometryShadingData& geometry, unsigned int num_pixel, unsigned int num_msaa_samples = 1);
     ~PixelProjectedArea() override;

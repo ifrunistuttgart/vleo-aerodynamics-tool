@@ -28,8 +28,6 @@ enum class Format { RGBA32F, R32F, Depth };
 enum class BufferUsage { Vertex, Storage, Uniform };
 /** @brief Bit mask of what a texture is used for; combine with `|`. */
 enum TextureUsage : uint32_t { RenderTarget = 1, DepthTarget = 2, Sampled = 4, Storage = 8 };
-/** @brief Shader stage. */
-enum class ShaderStage { Vertex, Fragment, Compute };
 /** @brief Primitive type of a draw. */
 enum class Topology { Triangles, Points };
 /** @brief Depth comparison of a graphics pipeline. */
@@ -143,10 +141,10 @@ public:
  * appear in any list; a backend throws std::invalid_argument if it does.
  */
 struct Bindings {
-    std::vector<std::pair<uint32_t, IBuffer*>> uniform_buffers;   /**< `layout(binding = N) uniform` blocks. */
-    std::vector<std::pair<uint32_t, IBuffer*>> storage_buffers;   /**< `layout(binding = N) buffer` blocks. */
-    std::vector<std::pair<uint32_t, ITexture*>> sampled_textures; /**< `layout(binding = N) uniform sampler2D`. */
-    std::vector<std::pair<uint32_t, ITexture*>> storage_images;   /**< `layout(binding = N) uniform image2D`. */
+    std::vector<std::pair<uint32_t, IBuffer*>> uniform_buffers;         /**< `layout(binding = N) uniform` blocks. */
+    std::vector<std::pair<uint32_t, IBuffer*>> storage_buffers;         /**< `layout(binding = N) buffer` blocks. */
+    std::vector<std::pair<uint32_t, const ITexture*>> sampled_textures; /**< `layout(binding = N) uniform sampler2D`. */
+    std::vector<std::pair<uint32_t, ITexture*>> storage_images;         /**< `layout(binding = N) uniform image2D`. */
 };
 
 /** @brief Targets and clear values of one render pass. */
@@ -222,6 +220,11 @@ public:
      * @param samples Sample count.
      * @return `samples` offsets in pixels relative to the pixel centre, y pointing up (bottom-up
      * rows, the same convention as read_back(ITexture&)).
+     *
+     * Y convention: sample_positions(), clip_correction(), the fragment-stage dFdx/dFdy and
+     * read_back(const ITexture&) all use one convention, y up with row 0 at the bottom. Sample
+     * offsets are in the same window-space axes as the fragment derivatives, so a backend that
+     * flips y (Vulkan) must flip all of them consistently.
      * @throws OutOfMemory if the sample count is unsupported or cannot be allocated.
      */
     virtual std::vector<glm::vec2> sample_positions(uint32_t samples) const = 0;

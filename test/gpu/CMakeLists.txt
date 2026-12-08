@@ -14,7 +14,6 @@ target_link_libraries(
         GTest::gtest_main
         glm::glm
         ${SHADERC_LIBRARY}
-        Vat::gl
         Vat::loads
         Vat::shading
         Vat::gsi_models
@@ -28,6 +27,11 @@ target_link_libraries(
     gpu_device_test
     PRIVATE GTest::gtest_main glm::glm Vat::gpu Vat::gpu_runtime
 )
+
+if(VAT_ENABLE_OPENGL)
+    target_link_libraries(shader_compile_test PRIVATE Vat::gl)
+    target_compile_definitions(shader_compile_test PRIVATE VAT_TEST_OPENGL=1)
+endif()
 
 include(GoogleTest)
 gtest_discover_tests(shader_compile_test)
