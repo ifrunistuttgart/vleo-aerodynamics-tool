@@ -48,6 +48,9 @@ private:
     unsigned int m_num_triangles = 0;
     const unsigned int NUM_PIXEL = 800;
 
+    /** @brief Creates the depth-only triangle pipeline and the centroid point pipeline. */
+    void create_pipelines();
+
 public:
     /** @brief Distance (model units) the centroid is moved along its normal. */
     static constexpr float NORMAL_OFFSET = 0.005f;

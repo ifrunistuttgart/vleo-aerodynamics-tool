@@ -12,14 +12,10 @@ namespace vat::loads {
 
 namespace {
 
-// Pixels per workgroup and axis (a 2x2 block per invocation), see pixel_loads_glsl.h.
-constexpr unsigned int k_tile_size = 32;
-
-// Binding numbers of pixel_glsl::integration_shader. The Partials SSBO is 0, the G-buffer
-// samplers 1 to 3 and the pressure image 4.
-constexpr unsigned int k_partials_binding = 0;
-constexpr unsigned int k_first_sampler_binding = 1;
-constexpr unsigned int k_pressure_image_binding = 4;
+using pixel_shader_sources::k_first_sampler_binding;
+using pixel_shader_sources::k_partials_binding;
+using pixel_shader_sources::k_pressure_image_binding;
+using pixel_shader_sources::k_tile_size;
 
 /** @brief std140 mirror of the integration shader's `PushConstants` block. */
 struct alignas(16) PushConstants {

@@ -6,7 +6,11 @@ find_package(glm REQUIRED CONFIG)
 
 add_library(
     gl
+    gl_command_list.cpp
     gl_device.cpp
+    gl_device_internal.h
+    gl_pipelines.cpp
+    gl_resources.cpp
     gl_device.h
     glsl_preamble.cpp
     glsl_preamble.h

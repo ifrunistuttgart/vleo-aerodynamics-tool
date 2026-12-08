@@ -13,6 +13,27 @@ namespace vat::loads {
  */
 namespace pixel_shader_sources {
 
+/// @name Layout shared by the C++ code and the GLSL (substituted into the templates in pixel_loads_glsl.h)
+/// @{
+/** @brief Invocations per workgroup and axis of the integration shader. */
+inline constexpr unsigned int k_workgroup_size = 16;
+/** @brief Pixels per invocation and axis (each invocation sums a square block in a fixed order). */
+inline constexpr unsigned int k_pixels_per_invocation_axis = 2;
+/** @brief Pixels per workgroup and axis; one partial sum is written per tile. */
+inline constexpr unsigned int k_tile_size = k_workgroup_size * k_pixels_per_invocation_axis;
+/** @brief Invocations per workgroup, the size of the shared-memory reduction. */
+inline constexpr unsigned int k_num_invocations = k_workgroup_size * k_workgroup_size;
+
+/** @brief `Frame` uniform block of both G-buffer shaders. */
+inline constexpr unsigned int k_frame_binding = 1;
+/** @brief `Partials` SSBO of the integration shader. */
+inline constexpr unsigned int k_partials_binding = 0;
+/** @brief Binding of the first G-buffer sampler (force); torque and pressure follow. */
+inline constexpr unsigned int k_first_sampler_binding = 1;
+/** @brief The optional pressure image of the integration shader. */
+inline constexpr unsigned int k_pressure_image_binding = 4;
+/// @}
+
 /**
  * @brief The GLSL declaration of the constant array u_sample_offsets (one vec2 per sample).
  * @param offsets Sample positions relative to the pixel centre, in pixels.

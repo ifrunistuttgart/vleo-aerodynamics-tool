@@ -40,6 +40,20 @@ void set_env(const char* name, const char* value) {
 #endif
 }
 
+/** @brief True if colour and depth targets support `samples` samples. */
+bool supports_msaa(const IDevice& device, uint32_t samples) {
+    const Limits limits = device.limits();
+    return limits.max_color_samples >= samples && limits.max_depth_samples >= samples;
+}
+
+/** Skips the current test unless the device supports `samples`x MSAA. */
+#define SKIP_UNLESS_MSAA(device, samples)                                                                              \
+    do {                                                                                                               \
+        if (!supports_msaa((device), (samples))) {                                                                     \
+            GTEST_SKIP() << (samples) << "x MSAA not supported";                                                       \
+        }                                                                                                              \
+    } while (false)
+
 // One vertex stage for every render test: position (slot 0) and a per-vertex id (slot 1).
 constexpr const char* k_vertex_glsl = R"GLSL(
 layout(location = 0) in vec3 a_pos;
@@ -238,9 +252,7 @@ TEST_P(DeviceTest, DestroyingAnUnsubmittedCommandListClosesIt) {
 }
 
 TEST_P(DeviceTest, SamplePositionsAreStableAcrossCalls) {
-    if (device->limits().max_color_samples < 4) {
-        GTEST_SKIP() << "4x MSAA not supported";
-    }
+    SKIP_UNLESS_MSAA(*device, 4);
     EXPECT_EQ(device->sample_positions(4), device->sample_positions(4));
 }
 
@@ -429,9 +441,7 @@ TEST_P(DeviceTest, PointTopologyWritesOnePixel) {
 
 TEST_P(DeviceTest, MsaaResolveGivesTheCoverageWeightedAverage) {
     const uint32_t samples = 4;
-    if (device->limits().max_color_samples < samples || device->limits().max_depth_samples < samples) {
-        GTEST_SKIP() << "4x MSAA not supported";
-    }
+    SKIP_UNLESS_MSAA(*device, samples);
     const std::vector<glm::vec2> offsets = device->sample_positions(samples);
     ASSERT_EQ(offsets.size(), size_t{samples});
     float covered = 0;
@@ -501,6 +511,20 @@ TEST_P(DeviceTest, RenderPassRejectsMismatchedTargets) {
 
     RenderPassDesc nothing;
     EXPECT_THROW(commands->begin_render_pass(nothing), std::invalid_argument);
+}
+
+TEST_P(DeviceTest, RenderPassRejectsNullTargets) {
+    auto color = color_target(16, 16);
+    auto commands = device->begin();
+
+    RenderPassDesc null_color;
+    null_color.color = {color.get(), nullptr};
+    EXPECT_THROW(commands->begin_render_pass(null_color), std::invalid_argument);
+
+    RenderPassDesc null_resolve;
+    null_resolve.color = {color.get()};
+    null_resolve.resolve = {nullptr};
+    EXPECT_THROW(commands->begin_render_pass(null_resolve), std::invalid_argument);
 }
 
 TEST_P(DeviceTest, BrokenShadersThrowShaderError) {

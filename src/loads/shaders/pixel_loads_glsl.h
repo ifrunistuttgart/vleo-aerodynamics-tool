@@ -13,12 +13,14 @@ namespace vat::loads::pixel_glsl {
 // evaluating the model once would not, because the model is nonlinear in the normal.
 // Without MSAA there is nothing to resolve; the coverage is 1 or 0.
 //
+// The binding numbers and workgroup sizes are defined once, in pixel_shader_sources.h, and substituted
+// through placeholders (${frame_binding} here), so the C++ side cannot drift from the GLSL.
 // All stages are gpu::ShaderSource templates without a #version line: the backend's device
 // prepends it and defines VAT_PUSH. The fragment shader has the placeholders
 // ${num_msaa_samples} (VAT_MSAA_SAMPLES), ${write_pressure} (VAT_WRITE_PRESSURE, 0 or 1),
 // ${sample_offsets} (the declaration of u_sample_offsets, empty without MSAA) and
 // ${gsi_model}, the model's GLSL (IGSIModel::glsl_force_per_projected_area()).
-// The per-frame values are the `Frame` block (binding 1, declared identically in both stages),
+// The per-frame values are the `Frame` block (binding ${frame_binding}, declared identically in both stages),
 // the per-draw ones the `PushConstants` block.
 // The targets and what they resolve to:
 //   0: (force per projected area f, 1)      -> (mean f, coverage c)
@@ -35,7 +37,7 @@ VAT_PUSH PushConstants
     mat3 u_normal_matrix;
 };
 
-layout(std140, binding = 1) uniform Frame
+layout(std140, binding = ${frame_binding}) uniform Frame
 {
     mat4 u_view_projection;
     vec3 u_v_rel;
@@ -60,7 +62,7 @@ inline constexpr const char* g_buffer_fragment_shader = R"GLSL(
 #define VAT_MSAA_SAMPLES ${num_msaa_samples}
 #define VAT_WRITE_PRESSURE ${write_pressure}
 
-layout(std140, binding = 1) uniform Frame
+layout(std140, binding = ${frame_binding}) uniform Frame
 {
     mat4 u_view_projection;
     vec3 u_v_rel;
@@ -128,19 +130,24 @@ void main()
 )GLSL";
 
 // Pass 2: sum the loads over the pixels. A gpu::ShaderSource template (no #version line) with the
-// placeholder ${write_pressure} (VAT_WRITE_PRESSURE, 0 or 1).
+// placeholder ${write_pressure} (VAT_WRITE_PRESSURE, 0 or 1) and the layout constants of
+// pixel_shader_sources.h: ${workgroup_size}, ${pixels_per_invocation_axis}, ${tile_size},
+// ${num_invocations}, ${first_stride} and the binding numbers ${partials_binding},
+// ${force_sampler_binding}, ${torque_sampler_binding}, ${pressure_sampler_binding} and
+// ${pressure_image_binding}.
 //
 // The G-buffer read here is the single-sample one of pass 1 (resolved, with MSAA). It
 // already holds the loads, so this pass only scales and sums them.
 //
-// Each 16x16 workgroup covers a 32x32 pixel tile (every invocation sums its own 2x2 block in
-// a fixed order); the workgroup then reduces its 256 sums as a binary tree in shared memory.
+// Each workgroup (${workgroup_size}^2 invocations) covers a ${tile_size}^2 pixel tile (every invocation sums its
+// own ${pixels_per_invocation_axis}^2 block in a fixed order); the workgroup then reduces its ${num_invocations} sums
+// as a binary tree in shared memory.
 // All orders are fixed, so the result is bit-for-bit reproducible on a given GPU and driver.
 // One partial sum per workgroup is written out and summed on the CPU in double.
 inline constexpr const char* integration_shader = R"GLSL(
 #define VAT_WRITE_PRESSURE ${write_pressure}
 
-layout(local_size_x = 16, local_size_y = 16) in;
+layout(local_size_x = ${workgroup_size}, local_size_y = ${workgroup_size}) in;
 
 // Per dispatch (a push block: it is one float, updated every call).
 VAT_PUSH PushConstants
@@ -148,28 +155,27 @@ VAT_PUSH PushConstants
     float u_pixel_area;
 };
 
-// Binding numbers are unique across the program (Vulkan has one namespace): the Partials
-// SSBO is 0, the G-buffer samplers 1 to 3, the pressure image 4. (On the OpenGL backend a sampler
-// binding is its texture unit and an image binding its image unit.)
-layout(binding = 1) uniform sampler2D u_g_force;
-layout(binding = 2) uniform sampler2D u_g_torque;
+// Binding numbers are unique across the program (Vulkan has one namespace). (On the OpenGL
+// backend a sampler binding is its texture unit and an image binding its image unit.)
+layout(binding = ${force_sampler_binding}) uniform sampler2D u_g_force;
+layout(binding = ${torque_sampler_binding}) uniform sampler2D u_g_torque;
 #if VAT_WRITE_PRESSURE
-layout(binding = 3) uniform sampler2D u_g_pressure;
+layout(binding = ${pressure_sampler_binding}) uniform sampler2D u_g_pressure;
 #endif
 
 // Two entries per workgroup: (force, wetted area) and (torque, windward pixels, each
 // weighted by its coverage).
-layout(std430, binding = 0) buffer Partials
+layout(std430, binding = ${partials_binding}) buffer Partials
 {
     vec4 partials[];
 };
 
 #if VAT_WRITE_PRESSURE
-layout(r32f, binding = 4) uniform writeonly image2D u_pressure;
+layout(r32f, binding = ${pressure_image_binding}) uniform writeonly image2D u_pressure;
 #endif
 
-shared vec4 s_force[256];
-shared vec4 s_torque[256];
+shared vec4 s_force[${num_invocations}];
+shared vec4 s_torque[${num_invocations}];
 
 // The loads of pass 1, with MSAA the means over all samples, so a pixel the windward
 // surface covers only partly already carries only that part of the load.
@@ -205,7 +211,7 @@ void main()
 
     vec4 force = vec4(0.0);
     vec4 torque = vec4(0.0);
-    ivec2 block = ivec2(gl_WorkGroupID.xy) * 32 + ivec2(gl_LocalInvocationID.xy) * 2;
+    ivec2 block = ivec2(gl_WorkGroupID.xy) * ${tile_size} + ivec2(gl_LocalInvocationID.xy) * ${pixels_per_invocation_axis};
     accumulate_pixel(block + ivec2(0, 0), force, torque);
     accumulate_pixel(block + ivec2(1, 0), force, torque);
     accumulate_pixel(block + ivec2(0, 1), force, torque);
@@ -215,7 +221,7 @@ void main()
     s_torque[local_index] = torque;
     barrier();
 
-    for (uint stride = 128u; stride > 0u; stride >>= 1u)
+    for (uint stride = ${first_stride}u; stride > 0u; stride >>= 1u)
     {
         if (local_index < stride)
         {

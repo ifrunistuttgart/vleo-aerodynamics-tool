@@ -84,7 +84,7 @@ bool create_g_buffer(gpu::IDevice& device, std::vector<std::unique_ptr<gpu::ITex
     }
 }
 
-constexpr unsigned int k_frame_binding = 1; // `Frame` block of the G-buffer shaders
+using pixel_shader_sources::k_frame_binding; // `Frame` block of the G-buffer shaders
 
 /** @brief std140 mirror of the G-buffer shaders' `PushConstants` block; a mat3 is three vec4 columns. */
 struct alignas(16) PushConstants {

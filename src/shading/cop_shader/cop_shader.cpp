@@ -9,6 +9,7 @@
 // custom abstractions
 #include "flow_camera.h"
 #include "leeward_classification.h"
+#include "triangle_layout.h"
 
 // embedded shader headers
 #include "cop_shader/shaders/id_shader.h"
@@ -46,6 +47,42 @@ struct alignas(16) FrameBlock {
 static_assert(sizeof(FrameBlock) == 32, "must match the std140 layout of the GLSL block");
 static_assert(offsetof(FrameBlock, normal_offset) == 12 && offsetof(FrameBlock, edge_on_threshold) == 16);
 
+/** @brief One centroid per triangle: position, unit normal and triangle ID. */
+struct CentroidData {
+    std::vector<float> positions;            // 3 floats per triangle
+    std::vector<float> normals;              // 3 floats per triangle
+    std::vector<std::uint32_t> triangle_ids; // 1 per triangle
+};
+
+/**
+ * @brief Centroids and unit normals (counter-clockwise winding) of the triangles, and their IDs.
+ * @param vertices De-indexed positions, k_floats_per_triangle per triangle.
+ * @param vertex_triangle_ids One ID per vertex, repeated k_vertices_per_triangle times per triangle.
+ */
+CentroidData compute_centroid_data(std::span<const float> vertices, std::span<const std::uint32_t> vertex_triangle_ids,
+                                   unsigned int num_triangles) {
+    CentroidData data;
+    data.positions.assign(num_triangles * k_floats_per_vertex, 0.0f);
+    data.normals.assign(num_triangles * k_floats_per_vertex, 0.0f);
+    data.triangle_ids.assign(num_triangles, 0);
+    for (unsigned int i = 0; i < num_triangles; i++) {
+        const float* tri = vertices.data() + i * k_floats_per_triangle;
+        const glm::vec3 v0(tri[0], tri[1], tri[2]);
+        const glm::vec3 v1(tri[3], tri[4], tri[5]);
+        const glm::vec3 v2(tri[6], tri[7], tri[8]);
+        float* position = &data.positions[i * k_floats_per_vertex];
+        position[0] = (tri[0] + tri[3] + tri[6]) / 3.0f;
+        position[1] = (tri[1] + tri[4] + tri[7]) / 3.0f;
+        position[2] = (tri[2] + tri[5] + tri[8]) / 3.0f;
+        const glm::vec3 normal = glm::normalize(glm::cross(v1 - v0, v2 - v0));
+        data.normals[i * k_floats_per_vertex] = normal.x;
+        data.normals[i * k_floats_per_vertex + 1] = normal.y;
+        data.normals[i * k_floats_per_vertex + 2] = normal.z;
+        data.triangle_ids[i] = vertex_triangle_ids[i * k_vertices_per_triangle];
+    }
+    return data;
+}
+
 template <class T> std::span<const std::byte> bytes_of(const T& value) {
     return std::as_bytes(std::span<const T>(&value, 1));
 }
@@ -56,8 +93,33 @@ CoPShader::CoPShader(gpu::IDevice& device, unsigned int num_pixel) : m_device(de
 
 CoPShader::~CoPShader() = default;
 
+void CoPShader::create_pipelines() {
+    gpu::GraphicsPipelineDesc triangle_desc;
+    triangle_desc.vertex_glsl = cop_glsl::triangle_vertex_shader;
+    triangle_desc.fragment_glsl = cop_glsl::triangle_fragment_shader;
+    triangle_desc.inputs = {{0, 0, gpu::VertexFormat::Float3}};
+    triangle_desc.topology = gpu::Topology::Triangles;
+    triangle_desc.cull_back = true; // counter-clockwise is front-facing
+    triangle_desc.depth_compare = gpu::CompareOp::Less;
+    triangle_desc.depth_write = true;
+    triangle_desc.push_constant_bytes = sizeof(TrianglePushConstants);
+    m_triangle_pipeline = m_device.create_pipeline(triangle_desc);
+
+    gpu::GraphicsPipelineDesc point_desc;
+    point_desc.vertex_glsl = cop_glsl::point_vertex_shader;
+    point_desc.fragment_glsl = cop_glsl::point_fragment_shader;
+    point_desc.inputs = {
+        {0, 0, gpu::VertexFormat::Float3}, {1, 1, gpu::VertexFormat::UInt1}, {2, 2, gpu::VertexFormat::Float3}};
+    point_desc.topology = gpu::Topology::Points;
+    point_desc.cull_back = true;
+    point_desc.depth_compare = gpu::CompareOp::LessEqual;
+    point_desc.depth_write = false;
+    point_desc.push_constant_bytes = sizeof(PointPushConstants);
+    m_point_pipeline = m_device.create_pipeline(point_desc);
+}
+
 int CoPShader::set_vertices(std::span<const float> vertices, std::span<const std::uint32_t> triangle_ids) {
-    m_num_triangles = static_cast<unsigned int>(triangle_ids.size() / 3); // assume 3 vertices per triangle
+    m_num_triangles = static_cast<unsigned int>(triangle_ids.size() / k_vertices_per_triangle);
     if (m_num_triangles > MAX_TRIANGLES) {
         SPDLOG_ERROR("Number of triangles ({}) exceeds the maximum supported ({}).", m_num_triangles, MAX_TRIANGLES);
         return -1;
@@ -81,29 +143,7 @@ int CoPShader::set_vertices(std::span<const float> vertices, std::span<const std
 
     m_visibility = std::make_unique<VisibilityReducer>(m_device, m_num_triangles);
 
-    // Create the pipelines from the embedded sources.
-    gpu::GraphicsPipelineDesc triangle_desc;
-    triangle_desc.vertex_glsl = cop_glsl::triangle_vertex_shader;
-    triangle_desc.fragment_glsl = cop_glsl::triangle_fragment_shader;
-    triangle_desc.inputs = {{0, 0, gpu::VertexFormat::Float3}};
-    triangle_desc.topology = gpu::Topology::Triangles;
-    triangle_desc.cull_back = true; // counter-clockwise is front-facing
-    triangle_desc.depth_compare = gpu::CompareOp::Less;
-    triangle_desc.depth_write = true;
-    triangle_desc.push_constant_bytes = sizeof(TrianglePushConstants);
-    m_triangle_pipeline = m_device.create_pipeline(triangle_desc);
-
-    gpu::GraphicsPipelineDesc point_desc;
-    point_desc.vertex_glsl = cop_glsl::point_vertex_shader;
-    point_desc.fragment_glsl = cop_glsl::point_fragment_shader;
-    point_desc.inputs = {
-        {0, 0, gpu::VertexFormat::Float3}, {1, 1, gpu::VertexFormat::UInt1}, {2, 2, gpu::VertexFormat::Float3}};
-    point_desc.topology = gpu::Topology::Points;
-    point_desc.cull_back = true;
-    point_desc.depth_compare = gpu::CompareOp::LessEqual;
-    point_desc.depth_write = false;
-    point_desc.push_constant_bytes = sizeof(PointPushConstants);
-    m_point_pipeline = m_device.create_pipeline(point_desc);
+    create_pipelines();
 
     m_frame_ubo = m_device.create_buffer({sizeof(FrameBlock), gpu::BufferUsage::Uniform});
 
@@ -111,38 +151,14 @@ int CoPShader::set_vertices(std::span<const float> vertices, std::span<const std
     m_vertex_buffer =
         m_device.create_buffer({sizeof(float) * vertices.size(), gpu::BufferUsage::Vertex}, std::as_bytes(vertices));
 
-    // compute triangle centroids from vertices
-    std::vector<float> cop(m_num_triangles * 3, 0);
-    std::vector<float> cop_normals(m_num_triangles * 3, 0);
-    for (unsigned int i = 0; i < m_num_triangles; i++) {
-        cop[i * 3] = (vertices[i * 9] + vertices[i * 9 + 3] + vertices[i * 9 + 6]) / 3.0f;
-        cop[i * 3 + 1] = (vertices[i * 9 + 1] + vertices[i * 9 + 4] + vertices[i * 9 + 7]) / 3.0f;
-        cop[i * 3 + 2] = (vertices[i * 9 + 2] + vertices[i * 9 + 5] + vertices[i * 9 + 8]) / 3.0f;
-        // compute unit normal for cop assume CCW winding order of vertices
-        glm::vec3 v0(vertices[i * 9], vertices[i * 9 + 1], vertices[i * 9 + 2]);
-        glm::vec3 v1(vertices[i * 9 + 3], vertices[i * 9 + 4], vertices[i * 9 + 5]);
-        glm::vec3 v2(vertices[i * 9 + 6], vertices[i * 9 + 7], vertices[i * 9 + 8]);
-        glm::vec3 normal = glm::normalize(glm::cross(v1 - v0, v2 - v0));
-        cop_normals[i * 3] = normal.x;
-        cop_normals[i * 3 + 1] = normal.y;
-        cop_normals[i * 3 + 2] = normal.z;
-    }
-    m_cop_buffer = m_device.create_buffer({sizeof(float) * cop.size(), gpu::BufferUsage::Vertex},
-                                          std::as_bytes(std::span<const float>(cop)));
-
-    // set triangle IDs for Cops
-    // since triangleIds has one value for each vertex cop ids should take every 3rd entry from triangleIds
-    std::vector<std::uint32_t> cop_triangle_ids(m_num_triangles, 0);
-    for (unsigned int i = 0; i < m_num_triangles; i++) {
-        cop_triangle_ids[i] = triangle_ids[i * 3];
-    }
+    const CentroidData centroids = compute_centroid_data(vertices, triangle_ids, m_num_triangles);
+    m_cop_buffer = m_device.create_buffer({sizeof(float) * centroids.positions.size(), gpu::BufferUsage::Vertex},
+                                          std::as_bytes(std::span<const float>(centroids.positions)));
     m_cop_id_buffer =
-        m_device.create_buffer({sizeof(std::uint32_t) * cop_triangle_ids.size(), gpu::BufferUsage::Vertex},
-                               std::as_bytes(std::span<const std::uint32_t>(cop_triangle_ids)));
-
-    // set normals for Cops
-    m_cop_normal_buffer = m_device.create_buffer({sizeof(float) * cop_normals.size(), gpu::BufferUsage::Vertex},
-                                                 std::as_bytes(std::span<const float>(cop_normals)));
+        m_device.create_buffer({sizeof(std::uint32_t) * centroids.triangle_ids.size(), gpu::BufferUsage::Vertex},
+                               std::as_bytes(std::span<const std::uint32_t>(centroids.triangle_ids)));
+    m_cop_normal_buffer = m_device.create_buffer({sizeof(float) * centroids.normals.size(), gpu::BufferUsage::Vertex},
+                                                 std::as_bytes(std::span<const float>(centroids.normals)));
 
     return 0;
 }
@@ -187,8 +203,9 @@ std::vector<float> CoPShader::shade_geometry(glm::vec3 v_rel_hat, float bounding
         TrianglePushConstants push{};
         push.mvp = u_MVP;
         commands->push_constants(bytes_of(push));
-        commands->draw(triangle_offset, num_triangles_per_mesh[i] * 3);
-        triangle_offset += num_triangles_per_mesh[i] * 3;
+        const auto num_vertices = static_cast<unsigned int>(num_triangles_per_mesh[i] * k_vertices_per_triangle);
+        commands->draw(triangle_offset, num_vertices);
+        triangle_offset += num_vertices;
     }
 
     // Pass 2: every centroid that matches or beats the final depth marks its triangle.

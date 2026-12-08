@@ -8,6 +8,7 @@ add_library(
     shading_algorithm_factory.cpp
     pixel_sizing.h
     pixel_sizing.cpp
+    triangle_layout.h
     visibility_reducer.h
     visibility_reducer.cpp
 )
