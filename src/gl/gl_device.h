@@ -8,9 +8,17 @@ namespace vat::gl {
 /**
  * @brief OpenGL 4.3 implementation of gpu::IDevice, built on the wrappers of this module.
  *
- * Owns one hidden GLFW window and its context. Every public method of the device and of the
- * resources, pipelines and command lists it hands out makes that context current for the
- * duration of the call and restores the previous one, so callers never deal with contexts.
+ * Owns one hidden GLFW window and its context. Every call on the device and on the resources and
+ * pipelines it hands out makes that context current for the duration of the call and restores the
+ * previous one (neither happens if it is already current), so callers never deal with contexts.
+ *
+ * A command list is scoped per list instead of per call: begin() remembers the current context
+ * and makes the device's current, and submit_and_wait() (or destroying a list that was never
+ * submitted) restores the remembered one, exactly once even with several open lists. In between,
+ * the list methods issue GL calls without switching. If a caller interleaves another device so
+ * that a different context is current, each list method makes its own context current again
+ * before issuing GL calls; the final restore still returns to the context remembered by begin().
+ * Commands recorded on a list after it was submitted throw std::logic_error.
  *
  * OpenGL runs commands immediately, so a command list executes while it is recorded and
  * submit_and_wait() does nothing. A conservative glMemoryBarrier(GL_ALL_BARRIER_BITS) follows

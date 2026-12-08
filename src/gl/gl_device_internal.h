@@ -53,13 +53,18 @@ struct GlDevice::State {
     GlfwOpenGLContext context{64, 64, "GL device", false};
     GLuint push_buffer = 0;
     std::map<FboKey, GLuint> fbo_cache;
-    int open_lists = 0; // command lists begun and neither submitted nor destroyed
+    int open_lists = 0;                     // command lists begun and neither submitted nor destroyed
+    GLFWwindow* previous_context = nullptr; // current before the first open list; valid while open_lists > 0
     std::map<uint32_t, std::vector<glm::vec2>> sample_position_cache;
 
     State();
 
     /** @brief Throws std::logic_error if a command list is open; `what` names the operation. */
     void require_no_open_list(const char* what) const;
+    /** @brief Opens a list: the first one remembers the current context; makes this context current. */
+    void enter_list();
+    /** @brief Closes a list: the last one restores the context remembered by the first. */
+    void leave_list();
     /** @brief Deletes the cached framebuffers and the push block; the context must be current. */
     void release();
     /** @brief Deletes every cached framebuffer that uses the texture; the context must be current. */
@@ -165,6 +170,9 @@ private:
         /** @brief The texture whose size and sample count every target must match. */
         const gpu::TextureDesc& reference() const { return colors.empty() ? depth->desc() : colors.front()->desc(); }
     };
+
+    /** @brief Throws if the list is closed; makes the device context current if a caller switched away. */
+    void ensure_current() const;
 
     static PassTargets cast_targets(const gpu::RenderPassDesc& pass);
     static void validate_pass_targets(const PassTargets& targets);

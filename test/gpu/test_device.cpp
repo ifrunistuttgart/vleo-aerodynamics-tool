@@ -15,6 +15,9 @@
 #include "backend.h"
 #include "device.h"
 #include "device_factory.h"
+#ifdef VAT_TEST_OPENGL
+#include "glfw_opengl_context.h"
+#endif
 
 using namespace vat::gpu;
 
@@ -558,6 +561,106 @@ TEST_P(DeviceTest, SeveralDevicesAreIndependent) {
     EXPECT_EQ(b, std::vector<uint32_t>(4, 6u));
     second.reset(); // resources go before their device
 }
+
+#ifdef VAT_TEST_OPENGL
+namespace {
+
+// A device of the OpenGL backend together with its context handle.
+struct GlDeviceWithWindow {
+    std::unique_ptr<IDevice> device;
+    GLFWwindow* window;
+};
+
+GlDeviceWithWindow make_gl_device() {
+    auto device = create_device(Backend::OpenGL);
+    return {std::move(device), glfwGetCurrentContext()}; // a new device leaves its context current
+}
+
+std::unique_ptr<IBuffer> storage_buffer(IDevice& device) {
+    return device.create_buffer({16, BufferUsage::Storage, true});
+}
+
+std::vector<uint32_t> words_of(IDevice& device, const IBuffer& buffer) {
+    std::vector<uint32_t> out(4);
+    device.read_back(buffer, std::as_writable_bytes(std::span(out)));
+    return out;
+}
+
+} // namespace
+
+TEST(GlContextScopingTest, SubmitRestoresThePreviousContext) {
+    auto a = make_gl_device();
+    auto b = make_gl_device();
+    auto buffer = storage_buffer(*a.device);
+    vat::gl::GlfwOpenGLContext sentinel(16, 16, "sentinel", false);
+    for (GLFWwindow* previous : {sentinel.window(), b.window}) {
+        glfwMakeContextCurrent(previous);
+        auto commands = a.device->begin();
+        EXPECT_EQ(glfwGetCurrentContext(), a.window);
+        commands->clear_buffer(*buffer, 3u);
+        EXPECT_EQ(glfwGetCurrentContext(), a.window);
+        a.device->submit_and_wait(*commands);
+        EXPECT_EQ(glfwGetCurrentContext(), previous);
+        commands.reset();
+        EXPECT_EQ(glfwGetCurrentContext(), previous);
+        EXPECT_EQ(words_of(*a.device, *buffer), std::vector<uint32_t>(4, 3u));
+        EXPECT_EQ(glfwGetCurrentContext(), previous);
+    }
+    glfwMakeContextCurrent(nullptr);
+}
+
+TEST(GlContextScopingTest, DestroyingAnUnsubmittedListRestoresThePreviousContext) {
+    auto a = make_gl_device();
+    auto b = make_gl_device();
+    for (GLFWwindow* previous : {b.window, static_cast<GLFWwindow*>(nullptr)}) {
+        glfwMakeContextCurrent(previous);
+        {
+            auto first = a.device->begin();
+            auto second = a.device->begin();
+            // Closing out of order still restores exactly the context from before the first begin().
+            first.reset();
+            EXPECT_EQ(glfwGetCurrentContext(), a.window);
+        }
+        EXPECT_EQ(glfwGetCurrentContext(), previous);
+    }
+}
+
+TEST(GlContextScopingTest, ListSurvivesAnotherDeviceBeingUsedInBetween) {
+    auto a = make_gl_device();
+    auto b = make_gl_device();
+    vat::gl::GlfwOpenGLContext sentinel(16, 16, "sentinel", false);
+    auto first = storage_buffer(*a.device);
+    auto second = storage_buffer(*a.device);
+    auto other = storage_buffer(*b.device);
+
+    glfwMakeContextCurrent(sentinel.window());
+    auto commands = a.device->begin();
+    commands->clear_buffer(*first, 7u);
+    glfwMakeContextCurrent(b.window); // the caller switches to device B and leaves its context current
+    words_of(*b.device, *other);
+    EXPECT_EQ(glfwGetCurrentContext(), b.window);
+    commands->clear_buffer(*second, 9u); // must still run in A's context
+    EXPECT_EQ(glfwGetCurrentContext(), a.window);
+    a.device->submit_and_wait(*commands);
+    EXPECT_EQ(glfwGetCurrentContext(), sentinel.window());
+    EXPECT_EQ(words_of(*a.device, *first), std::vector<uint32_t>(4, 7u));
+    EXPECT_EQ(words_of(*a.device, *second), std::vector<uint32_t>(4, 9u));
+}
+
+TEST(GlContextScopingTest, DeviceCallsKeepAnAlreadyCurrentContextAndRestoreOthers) {
+    auto a = make_gl_device();
+    auto b = make_gl_device();
+    auto buffer = storage_buffer(*a.device);
+    glfwMakeContextCurrent(a.window);
+    a.device->limits();
+    EXPECT_EQ(glfwGetCurrentContext(), a.window);
+    EXPECT_EQ(words_of(*a.device, *buffer).size(), 4u);
+    EXPECT_EQ(glfwGetCurrentContext(), a.window);
+    glfwMakeContextCurrent(b.window);
+    a.device->limits();
+    EXPECT_EQ(glfwGetCurrentContext(), b.window);
+}
+#endif
 
 INSTANTIATE_TEST_SUITE_P(Backends, DeviceTest, ::testing::ValuesIn(available_backends()),
                          [](const ::testing::TestParamInfo<Backend>& info) { return to_string(info.param); });

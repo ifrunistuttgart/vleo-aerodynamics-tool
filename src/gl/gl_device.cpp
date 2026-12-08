@@ -33,6 +33,21 @@ void GlDevice::State::require_no_open_list(const char* what) const {
     }
 }
 
+void GlDevice::State::enter_list() {
+    if (open_lists++ == 0) {
+        previous_context = glfwGetCurrentContext();
+    }
+    if (glfwGetCurrentContext() != context.window()) {
+        context.make_current();
+    }
+}
+
+void GlDevice::State::leave_list() {
+    if (--open_lists == 0 && glfwGetCurrentContext() != previous_context) {
+        glfwMakeContextCurrent(previous_context);
+    }
+}
+
 void GlDevice::State::release() {
     for (auto& entry : fbo_cache) {
         glDeleteFramebuffers(1, &entry.second);

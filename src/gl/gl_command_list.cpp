@@ -1,5 +1,4 @@
 #include "gl_device_internal.h"
-#include "scoped_context.h"
 
 namespace vat::gl::detail {
 
@@ -71,14 +70,23 @@ void upload_push(State& state, std::span<const std::byte> bytes) {
 
 } // namespace
 
-GlCommandList::GlCommandList(State& state) : m_state(state) { ++m_state.open_lists; }
+GlCommandList::GlCommandList(State& state) : m_state(state) { m_state.enter_list(); }
 
 GlCommandList::~GlCommandList() { close(); }
 
 void GlCommandList::close() {
     if (m_open) {
         m_open = false;
-        --m_state.open_lists;
+        m_state.leave_list();
+    }
+}
+
+void GlCommandList::ensure_current() const {
+    if (!m_open) {
+        throw std::logic_error("GlCommandList: the list was already submitted");
+    }
+    if (glfwGetCurrentContext() != m_state.context.window()) {
+        m_state.context.make_current();
     }
 }
 
@@ -128,7 +136,7 @@ void GlCommandList::begin_render_pass(const gpu::RenderPassDesc& pass) {
     require_pass(pass.resolve.empty() || pass.resolve.size() == pass.color.size(),
                  "one resolve target per colour target");
 
-    ScopedCurrentContext scope(m_state.context);
+    ensure_current();
     PassTargets targets = cast_targets(pass);
     validate_pass_targets(targets);
 
@@ -154,7 +162,7 @@ void GlCommandList::begin_render_pass(const gpu::RenderPassDesc& pass) {
 
 void GlCommandList::bind_pipeline(gpu::IGraphicsPipeline& pipeline) {
     GlGraphicsPipeline& gl_pipeline = checked_cast<GlGraphicsPipeline>(pipeline, "pipeline");
-    ScopedCurrentContext scope(m_state.context);
+    ensure_current();
     const gpu::GraphicsPipelineDesc& desc = gl_pipeline.desc();
     GLCall(glUseProgram(gl_pipeline.program()));
     GLCall(glBindVertexArray(gl_pipeline.vao()));
@@ -177,7 +185,7 @@ void GlCommandList::bind_vertex_buffers(std::span<gpu::IBuffer* const> buffers) 
     if (m_pipeline == nullptr) {
         throw std::logic_error("GlCommandList::bind_vertex_buffers: no pipeline is bound");
     }
-    ScopedCurrentContext scope(m_state.context);
+    ensure_current();
     for (const gpu::VertexInput& input : m_pipeline->desc().inputs) {
         if (input.buffer_slot >= buffers.size() || buffers[input.buffer_slot] == nullptr) {
             throw std::invalid_argument("GlCommandList::bind_vertex_buffers: no buffer for slot " +
@@ -195,12 +203,12 @@ void GlCommandList::bind_vertex_buffers(std::span<gpu::IBuffer* const> buffers) 
 }
 
 void GlCommandList::bind(const gpu::Bindings& bindings) {
-    ScopedCurrentContext scope(m_state.context);
+    ensure_current();
     bind_resources(bindings);
 }
 
 void GlCommandList::push_constants(std::span<const std::byte> bytes) {
-    ScopedCurrentContext scope(m_state.context);
+    ensure_current();
     upload_push(m_state, bytes);
 }
 
@@ -208,7 +216,7 @@ void GlCommandList::draw(uint32_t first_vertex, uint32_t vertex_count) {
     if (!m_in_pass || m_pipeline == nullptr) {
         throw std::logic_error("GlCommandList::draw: needs an active render pass and a bound pipeline");
     }
-    ScopedCurrentContext scope(m_state.context);
+    ensure_current();
     GLCall(glDrawArrays(to_gl_topology(m_pipeline->desc().topology), static_cast<GLint>(first_vertex),
                         static_cast<GLsizei>(vertex_count)));
 }
@@ -217,7 +225,7 @@ void GlCommandList::end_render_pass() {
     if (!m_in_pass) {
         throw std::logic_error("GlCommandList::end_render_pass: no render pass is active");
     }
-    ScopedCurrentContext scope(m_state.context);
+    ensure_current();
     if (!m_resolves.empty()) {
         resolve();
     }
@@ -234,7 +242,7 @@ void GlCommandList::clear_buffer(gpu::IBuffer& buffer, uint32_t value) {
     if (gl_buffer.size() % 4 != 0) {
         throw std::invalid_argument("GlCommandList::clear_buffer: the size must be a multiple of 4 bytes");
     }
-    ScopedCurrentContext scope(m_state.context);
+    ensure_current();
     GLCall(glBindBuffer(GL_COPY_WRITE_BUFFER, gl_buffer.id()));
     GLCall(glClearBufferData(GL_COPY_WRITE_BUFFER, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, &value));
     GLCall(glBindBuffer(GL_COPY_WRITE_BUFFER, 0));
@@ -244,7 +252,7 @@ void GlCommandList::clear_buffer(gpu::IBuffer& buffer, uint32_t value) {
 void GlCommandList::dispatch(gpu::IComputePipeline& pipeline, const gpu::Bindings& bindings,
                              std::span<const std::byte> push, uint32_t x, uint32_t y, uint32_t z) {
     GlComputePipeline& gl_pipeline = checked_cast<GlComputePipeline>(pipeline, "pipeline");
-    ScopedCurrentContext scope(m_state.context);
+    ensure_current();
     GLCall(glUseProgram(gl_pipeline.program()));
     bind_resources(bindings);
     upload_push(m_state, push);

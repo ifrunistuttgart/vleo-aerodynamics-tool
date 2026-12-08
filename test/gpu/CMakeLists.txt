@@ -29,6 +29,9 @@ target_link_libraries(
 )
 
 if(VAT_ENABLE_OPENGL)
+    # Context-scoping tests of the OpenGL backend query the current GLFW context.
+    target_link_libraries(gpu_device_test PRIVATE Vat::gl)
+    target_compile_definitions(gpu_device_test PRIVATE VAT_TEST_OPENGL=1)
     target_link_libraries(shader_compile_test PRIVATE Vat::gl)
     target_compile_definitions(shader_compile_test PRIVATE VAT_TEST_OPENGL=1)
 endif()
