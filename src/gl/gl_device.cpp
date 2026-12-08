@@ -71,7 +71,19 @@ void GlDevice::State::evict(uint64_t serial) {
     }
 }
 
-GlDevice::GlDevice() : m_state(std::make_unique<State>()) {}
+GlDevice::GlDevice() {
+    // Creating the context makes it current; give the caller's context back afterwards, also if
+    // construction throws.
+    struct RestoreContext {
+        GLFWwindow* previous = glfwGetCurrentContext();
+        ~RestoreContext() {
+            if (glfwGetCurrentContext() != previous) {
+                glfwMakeContextCurrent(previous);
+            }
+        }
+    } restore;
+    m_state = std::make_unique<State>();
+}
 
 GlDevice::~GlDevice() {
     if (m_state) {

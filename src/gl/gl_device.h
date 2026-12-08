@@ -25,7 +25,8 @@ namespace vat::gl {
  * every dispatch, clear_buffer and end_render_pass.
  *
  * Resources, pipelines and command lists must not outlive the device: they release their GL
- * objects in the device's context. Not thread safe.
+ * objects in the device's context. Not thread safe: GLFW requires glfwInit, window creation and glfwTerminate on the
+ * main thread, so all OpenGL devices must be created, used and destroyed on the main thread.
  *
  * Although commands run immediately, the ordering contract of gpu::ICommandList is enforced:
  * IBuffer::upload and read_back throw std::logic_error while a command list is open.
@@ -33,7 +34,8 @@ namespace vat::gl {
 class GlDevice final : public gpu::IDevice {
 public:
     /**
-     * @brief Creates the hidden window and context.
+     * @brief Creates the hidden window and context. The previously current context (if any) is current
+     * again when the constructor returns or throws.
      * @throws std::runtime_error if the context cannot be created.
      */
     GlDevice();

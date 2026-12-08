@@ -22,8 +22,8 @@ namespace vat::shading {
  * The untransformed vertices and triangle IDs are uploaded once, in the constructor. Every
  * shade() call then reads the current model matrices and bounding sphere radius, so turning
  * meshes is supported but changing the vertex data afterwards is not. The device is private to
- * the pipeline, so pipelines on different threads do not interfere; one pipeline must not be
- * used from several threads at once.
+ * the pipeline. One pipeline must not be used from several threads at once, and whether
+ * pipelines may live on different threads depends on the backend (OpenGL: main thread only).
  *
  * The geometry is held by reference: the caller owns it and must keep it alive for as long as
  * the pipeline is used.

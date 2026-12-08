@@ -203,11 +203,13 @@ public:
 /**
  * @brief A GPU device: creates resources and pipelines and runs command lists.
  *
- * Each device is independent. Callers never deal with API contexts. Resources, pipelines and
+ * Each device owns its own resources. Callers never deal with API contexts. Resources, pipelines and
  * command lists must be destroyed before the device.
  *
  * Thread safety: a device and everything created from it (buffers, textures, pipelines,
- * command lists) must be used from one thread at a time. Different devices are independent.
+ * command lists) must be used from one thread at a time. Whether different devices may be used
+ * from different threads is backend-specific. The OpenGL backend requires all devices to be
+ * created, used and destroyed on the main thread (GLFW restriction).
  *
  * Ordering: see the contract on ICommandList. Do not upload to buffers or read back results
  * while a command list is open (begun and not yet submitted).

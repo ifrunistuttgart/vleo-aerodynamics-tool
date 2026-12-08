@@ -648,7 +648,11 @@ struct GlDeviceWithWindow {
 
 GlDeviceWithWindow make_gl_device() {
     auto device = create_device(Backend::OpenGL);
-    return {std::move(device), glfwGetCurrentContext()}; // a new device leaves its context current
+    // A new device leaves the caller's context current, so learn its window from inside a command list.
+    auto commands = device->begin();
+    GLFWwindow* window = glfwGetCurrentContext();
+    device->submit_and_wait(*commands);
+    return {std::move(device), window};
 }
 
 std::unique_ptr<IBuffer> storage_buffer(IDevice& device) {
@@ -662,6 +666,18 @@ std::vector<uint32_t> words_of(IDevice& device, const IBuffer& buffer) {
 }
 
 } // namespace
+
+TEST(GlContextScopingTest, ConstructionLeavesThePreviousContextCurrent) {
+    auto a = make_gl_device();
+    for (GLFWwindow* previous : {a.window, static_cast<GLFWwindow*>(nullptr)}) {
+        glfwMakeContextCurrent(previous);
+        auto created = make_gl_device();
+        EXPECT_EQ(glfwGetCurrentContext(), previous);
+        auto buffer = storage_buffer(*created.device);
+        EXPECT_EQ(words_of(*created.device, *buffer).size(), 4u);
+        EXPECT_EQ(glfwGetCurrentContext(), previous);
+    }
+}
 
 TEST(GlContextScopingTest, SubmitRestoresThePreviousContext) {
     auto a = make_gl_device();
